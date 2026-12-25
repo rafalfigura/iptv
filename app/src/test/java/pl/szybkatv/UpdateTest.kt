@@ -35,13 +35,14 @@ class UpdateTest {
     private val file = "https://github.com/rafalfigura/iptv/releases/download/v0.9.9/szybka-tv.apk"
     private val store = "https://release-assets.githubusercontent.com/x?sig=1"
     private val body = "PK".toByteArray() + ByteArray(5000)
-    private var reply: (String) -> Triple<Int, ByteArray, String> = { u -> when (u) { Update.LATEST -> Triple(200, json().toByteArray(), ""); file -> Triple(302, ByteArray(0), store); store -> Triple(200, body, ""); else -> Triple(500, ByteArray(0), "") } }
+    private fun hash(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+    private var reply: (String) -> Triple<Int, ByteArray, String> = { u -> when (u) { Update.LATEST -> Triple(200, json().toByteArray(), ""); "$file.sha256" -> Triple(200, "${hash(body)}  szybka-tv.apk\n".toByteArray(), ""); file -> Triple(302, ByteArray(0), store); store -> Triple(200, body, ""); else -> Triple(500, ByteArray(0), "") } }
     private var new: Update.Apk? = Update.Apk("pl.szybkatv", "0.9.9", 99, setOf("k"))
     private val handed = CopyOnWriteArrayList<Long>()
     private lateinit var u: Updater
 
     private fun json(tag: String = "v0.9.9", name: String = "szybka-tv.apk", url: String = file, size: Int = body.size) =
-        """{"tag_name":"$tag","assets":[{"name":"inne.txt","size":1,"browser_download_url":"https://github.com/rafalfigura/iptv/releases/download/v0.9.9/inne.txt"},{"name":"$name","size":$size,"browser_download_url":"$url"}]}"""
+        """{"tag_name":"$tag","assets":[{"name":"inne.txt","size":1,"browser_download_url":"https://github.com/rafalfigura/iptv/releases/download/v0.9.9/inne.txt"},{"name":"$name","size":$size,"browser_download_url":"$url"},{"name":"$name.sha256","size":80,"browser_download_url":"$url.sha256"}]}"""
 
     private fun vpn(on: Boolean) = Vpn::class.java.getDeclaredField("state").apply { isAccessible = true }.set(app.vpn, if (on) Vpn.State.CONFIRMED else Vpn.State.DISCONNECTED)
     private fun settle() = repeat(12) { Thread.sleep(25); shadowOf(Looper.getMainLooper()).idle() }
@@ -60,7 +61,7 @@ class UpdateTest {
 
     @Test fun releaseNeedsTagAndFile() {
         assertEquals("0.9.9", Update.release(json())!!.version); assertEquals(file, Update.release(json())!!.url)
-        for (bad in listOf(json(tag = "0.9.9"), json(tag = "v99"), json(tag = "v1.2"), json(tag = "v1.2.3-beta"), json(name = "inna.apk"), json(url = "https://github.com/ktos/iptv/releases/download/v0.9.9/szybka-tv.apk"), json(url = "http://github.com/rafalfigura/iptv/releases/download/v0.9.9/szybka-tv.apk"), "<html>", "{}")) assertNull(bad, Update.release(bad))
+        for (bad in listOf(json(tag = "0.9.9"), json(tag = "v99"), json(tag = "v1.2"), json(tag = "v1.2.3-beta"), json(name = "inna.apk"), json(url = "https://github.com/ktos/iptv/releases/download/v0.9.9/szybka-tv.apk"), json().replace("szybka-tv.apk.sha256", "x"), json(url = "http://github.com/rafalfigura/iptv/releases/download/v0.9.9/szybka-tv.apk"), "<html>", "{}")) assertNull(bad, Update.release(bad))
     }
 
     @Test fun versionsAreComparedAsNumbers() {
@@ -83,10 +84,10 @@ class UpdateTest {
 
     @Test fun downloadsInTheBackgroundAndWaitsForOk() {
         u.auto(); settle()
-        assertEquals(listOf(Update.LATEST, file, store), asked.toList()); assertEquals(Updater.Step.READY, u.step); assertEquals("0.9.9", u.version); assertTrue(handed.isEmpty())
+        assertEquals(listOf(Update.LATEST, "$file.sha256", file, store), asked.toList()); assertEquals(Updater.Step.READY, u.step); assertEquals("0.9.9", u.version); assertTrue(handed.isEmpty())
         assertFalse(headers.any { "Authorization" in it || "Cookie" in it })
-        u.auto(); settle(); assertEquals("raz na dobę", 3, asked.size)
-        app.settings.updateAt = System.currentTimeMillis() - 25 * 3600_000L; u.auto(); settle(); assertEquals("ta sama wersja nie pobiera się drugi raz", 4, asked.size); assertEquals(Updater.Step.READY, u.step)
+        u.auto(); settle(); assertEquals("raz na dobę", 4, asked.size)
+        app.settings.updateAt = System.currentTimeMillis() - 25 * 3600_000L; u.auto(); settle(); assertEquals("ta sama wersja nie pobiera się drugi raz", 5, asked.size); assertEquals(Updater.Step.READY, u.step)
         u.install(); settle(); assertEquals(listOf(body.size.toLong()), handed.toList())
         // After a restart the downloaded file still waits, and after an update it disappears.
         val again = Updater(app).apply { read = u.read }; again.start(); settle(); assertEquals(Updater.Step.READY, again.step)
@@ -119,6 +120,8 @@ class UpdateTest {
         new = Update.Apk("pl.szybkatv", "0.9.9", 59, setOf("k")); refused("Pobrany plik jest starszy niż ta wersja")
         new = Update.Apk("pl.szybkatv", "0.9.9", 99, setOf("k"))
         reply = { if (it == store) Triple(200, "<!DOCTYPE html><html>".toByteArray(), "") else good(it) }; refused("Pobrany plik nie jest aplikacją")
+        reply = { if (it == "$file.sha256") Triple(200, "${hash(ByteArray(3))}  szybka-tv.apk".toByteArray(), "") else good(it) }; refused("Plik ma inną sumę kontrolną niż wydanie")
+        reply = { if (it == "$file.sha256") Triple(200, "${hash(body)}  inny.apk".toByteArray(), "") else good(it) }; refused("Wydanie nie ma sumy kontrolnej pliku")
         reply = { if (it == store) Triple(200, body.copyOf(900), "") else good(it) }; refused("Pobieranie się nie udało")
         asked.clear(); reply = { if (it == file) Triple(302, ByteArray(0), "https://zly.pl/a.apk") else good(it) }; refused("Pobieranie się nie udało"); assertFalse(asked.any { "zly" in it })
         reply = { Triple(404, ByteArray(0), "") }; refused("Nie ma jeszcze żadnego wydania")

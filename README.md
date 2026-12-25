@@ -40,3 +40,29 @@ passwords, keys and IP numbers are removed before anything is stored.
 
 Once a day the app checks the releases of this repository and installs a new version after the viewer's OK.
 The check can be turned off in Settings under "O aplikacji".
+
+### Going back to an earlier version
+
+"Wróć do poprzedniej wersji" in the same place lists up to two versions from before the installed one. The chosen one is
+downloaded, its source, checksum, signature and version are checked, and it is installed over the present one, so accounts,
+filters, favourites and history stay. The version that was left is not offered again, only a newer one. If an earlier version
+could not open the present database, going back to it is blocked with an explanation.
+
+When a new version does not start at all, the same file can be installed without the app:
+
+1. On the TV open a browser and go to `https://github.com/rafalfigura/iptv/releases/latest`.
+2. Under "Assets" download `szybka-tv-back-to-<version>.apk`, not `szybka-tv.apk`.
+3. Open the file and confirm the update. Do not uninstall the app first, because that deletes its data.
+
+The file has to come from the release that does not work. If a newer one is already there, install its `szybka-tv.apk` instead.
+Files from the releases of the earlier versions themselves do not work here: Android refuses a lower version code.
+
+Versions 0.1.3 and older do not know that they were gone back to. They download the version that was left once a day,
+refuse it as older and note that in "Historia błędów". This ends with the next release.
+
+### Version numbers
+
+The version code follows from the name: 0.1.4 is 10400 and 0.1.5 is 10500. A release also builds the two versions before it from
+their own tags, with the codes in between: 10401 for the first one back and 10402 for the second. Android then accepts them over
+that release, and the next release over them. The rules are in `.github/release/back.py`; its tests run with
+`python3 -m unittest discover -s .github/release`. A version with an older database number gets no such file.

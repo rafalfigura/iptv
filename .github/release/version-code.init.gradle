@@ -1,0 +1,7 @@
+// Builds an unchanged older tag with a version code given from outside: gradlew -I this-file -PreturnCode=10401
+allprojects { p ->
+    p.pluginManager.withPlugin("com.android.application") {
+        def code = p.property("returnCode") as Integer
+        p.androidComponents.onVariants(p.androidComponents.selector().all()) { v -> v.outputs.each { it.versionCode.set(code) } }
+    }
+}

@@ -8,3 +8,4 @@ account.json
 .kotlin/
 *.keystore
 *.jks
+__pycache__/

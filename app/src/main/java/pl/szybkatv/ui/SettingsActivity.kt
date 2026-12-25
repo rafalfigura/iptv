@@ -180,6 +180,7 @@ class SettingsActivity : Activity() {
             o.id == "account:0" -> startActivity(Intent(this, SourcesActivity::class.java))
             o.id.startsWith("account:") -> SourcesActivity.edit(this, id)
             o.id == Options.INSTALL -> Install.start(this)
+            o.id == Options.BACK -> Install.back(this)
             o.ask != null -> app.read {
                 val q = o.ask.invoke()
                 app.ui { if (!isFinishing) AlertDialog.Builder(this).setTitle(q.title).setMessage(q.text).setPositiveButton(q.yes) { _, _ -> run(o, "") }.setNegativeButton("Anuluj", null).show() }

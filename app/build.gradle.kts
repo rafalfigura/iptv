@@ -12,9 +12,12 @@ android {
         applicationId = "pl.szybkatv"
         minSdk = 23
         targetSdk = 34
-        // A fixed base plus the commit count: every new version on the main branch gets a higher number.
-        versionCode = 100 + providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
-        versionName = "0.1.3"
+        versionName = "0.1.4"
+        // 0.1.4 is 10400: the numbers up to the next version are for the way back to earlier ones, see .github/release/back.py.
+        versionCode = versionName!!.split('.').map(String::toInt).let { (major, minor, patch) ->
+            require(minor < 100 && patch < 100) { "The last two numbers of the version must be at most 99" }
+            ((major * 100 + minor) * 100 + patch) * 100
+        }
     }
     // The release key comes from the environment on the build server; without it the local developer key is used.
     val releaseKey = System.getenv("RELEASE_KEYSTORE")

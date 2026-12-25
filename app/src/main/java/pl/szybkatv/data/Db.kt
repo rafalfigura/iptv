@@ -13,6 +13,7 @@ import pl.szybkatv.core.Names
 import pl.szybkatv.core.RowOrder
 
 /**
+ * The release workflow reads the number of the database from the line below (.github/release/back.py): a change of it closes the way back to earlier versions.
  * The whole playlist lives in local SQLite. An import runs in one transaction, and thanks to WAL
  * the screen keeps reading the previous version of the playlist all the time.
  */

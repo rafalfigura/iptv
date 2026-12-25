@@ -176,7 +176,7 @@ class MainActivity : Activity() {
         val on = u.step == pl.szybkatv.data.Updater.Step.READY
         if (!on && bar.update.isFocused) bar.types.selected?.requestFocus()
         bar.update.visible(on)
-        if (u.step == pl.szybkatv.data.Updater.Step.INSTALLING) showStatus(u.text) else if (status.text.startsWith("Instaluję")) showStatus("")
+        if (u.step == pl.szybkatv.data.Updater.Step.INSTALLING) showStatus(u.saying) else if (status.text.startsWith("Instaluję")) showStatus("")
     }
 
     /** The state of every account with its description; the check runs again at once. */

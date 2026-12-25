@@ -179,6 +179,7 @@ class Options(private val app: App) {
         if (ready) add(Option(INSTALL, "Zainstaluj wersję ${u.version}", Option.Type.ACTION, { u.text }, ask = { Ask("Zainstalować wersję ${u.version}?", "Aplikacja na chwilę się zamknie. Konto, ulubione i historia zostają.", "Zainstaluj") }))
         add(Option("update", "Sprawdź aktualizacje", Option.Type.ACTION, { if (ready) "" else u.text }, set = { u.now(); "" }))
         add(switch("autoUpdate", "Sprawdzaj automatycznie", "tak, raz na dobę", "nie", { app.settings.autoUpdate }) { app.settings.autoUpdate = it })
+        add(Option(BACK, "Wróć do poprzedniej wersji", Option.Type.ACTION, { u.backText }, tvOnly = true))
         add(head("Przenoszenie ustawień"))
         add(Option("config", "Konfiguracja na inny telewizor", Option.Type.LINK))
         add(head("Dla dociekliwych"))
@@ -269,6 +270,7 @@ class Options(private val app: App) {
 
     companion object {
         const val INSTALL = "install"
+        const val BACK = "back"
         val SECTIONS = listOf("Konto IPTV", "Odświeżanie", "Surfshark", "Odtwarzanie i napisy", "Ekran główny", "Zdjęcia i opisy", "O aplikacji")
         val PICTURES = SECTIONS.indexOf("Zdjęcia i opisy")
         val modes = OrderActivity.MODES.mapIndexed { n, t -> t.lowercase() to n }

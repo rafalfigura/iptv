@@ -19,13 +19,14 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # the version number is based on the commit count
           persist-credentials: false
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 17
+      - name: Test the version numbers
+        run: python3 -m unittest discover -v -s .github/release
       - name: Run the unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
@@ -35,7 +36,7 @@ jobs:
     # Releases stay off until the repository variable RELEASES_ENABLED is set to "true".
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.RELEASES_ENABLED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     environment: release
     concurrency:
       group: release
@@ -50,7 +51,7 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # earlier versions are built from their tags
           persist-credentials: false
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -79,6 +80,7 @@ jobs:
             before=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$RUNNER_TEMP/last.apk" | sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p")
             [ -n "$before" ] && [ "$code" -gt "$before" ] || { echo "::error::Version code $code is not higher than ${before:-unknown} in $last"; exit 1; }
           fi
+          python3 .github/release/back.py "$name" "$code" "$RUNNER_TEMP/back.json" <<< "$tags" > "$RUNNER_TEMP/back.txt"
           echo "publish=true" >> "$GITHUB_OUTPUT"
       - name: Build and sign
         if: steps.version.outputs.publish == 'true'
@@ -93,19 +95,34 @@ jobs:
           (umask 077; printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RELEASE_KEYSTORE")
           unset KEYSTORE_BASE64
           ./gradlew --no-daemon assembleRelease
-      - name: Verify the APK
+          mkdir "$RUNNER_TEMP/files"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/files/szybka-tv.apk"
+          # The same earlier versions, unchanged, but with version codes that Android accepts over this one.
+          while read -r name code; do
+            tree="$RUNNER_TEMP/back-$name"
+            git worktree add --detach "$tree" "refs/tags/v$name"
+            # Only the list of servers with libraries; tags up to 0.1.2 do not know Google's copy of Maven Central.
+            grep -q maven-central.storage "$tree/settings.gradle.kts" || cp settings.gradle.kts "$tree/"
+            (cd "$tree" && ./gradlew --no-daemon -I "$GITHUB_WORKSPACE/.github/release/version-code.init.gradle" -PreturnCode="$code" assembleRelease < /dev/null)
+            cp "$tree/app/build/outputs/apk/release/app-release.apk" "$RUNNER_TEMP/files/szybka-tv-back-to-$name.apk"
+          done < "$RUNNER_TEMP/back.txt"
+      - name: Verify the APKs
         if: steps.version.outputs.publish == 'true'
         env:
           CODE: ${{ steps.version.outputs.code }}
           NAME: ${{ steps.version.outputs.name }}
         run: |
-          apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          signed=$("$tools/apksigner" verify --print-certs "$apk" | sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort -u)
-          [ "$signed" = "$CERTIFICATE" ] || { echo "::error::Wrong signing certificate"; exit 1; }
-          "$tools/aapt2" dump badging "$apk" | head -n 1 | grep -F "package: name='$PACKAGE' versionCode='$CODE' versionName='$NAME' " || { echo "::error::Wrong package or version"; exit 1; }
-          cp "$apk" "$RUNNER_TEMP/szybka-tv.apk"
-          cd "$RUNNER_TEMP" && sha256sum szybka-tv.apk > szybka-tv.apk.sha256
+          cd "$RUNNER_TEMP/files"
+          check() { # file, version name, version code
+            signed=$("$tools/apksigner" verify --print-certs "$1" | sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort -u)
+            [ "$signed" = "$CERTIFICATE" ] || { echo "::error::Wrong signing certificate in $1"; exit 1; }
+            "$tools/aapt2" dump badging "$1" | head -n 1 | grep -F "package: name='$PACKAGE' versionCode='$3' versionName='$2' " || { echo "::error::Wrong package or version in $1"; exit 1; }
+            sha256sum "$1" > "$1.sha256"
+          }
+          check szybka-tv.apk "$NAME" "$CODE"
+          while read -r name code; do check "szybka-tv-back-to-$name.apk" "$name" "$code"; done < "$RUNNER_TEMP/back.txt"
+          cp "$RUNNER_TEMP/back.json" .
       - name: Publish the release
         if: steps.version.outputs.publish == 'true'
         env:
@@ -113,9 +130,9 @@ jobs:
           CODE: ${{ steps.version.outputs.code }}
           NAME: ${{ steps.version.outputs.name }}
         run: |
-          gh release create "v$NAME" "$RUNNER_TEMP/szybka-tv.apk" "$RUNNER_TEMP/szybka-tv.apk.sha256" \
+          gh release create "v$NAME" "$RUNNER_TEMP"/files/* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$NAME" \
-            --notes "Automatic build of $GITHUB_SHA. The app downloads and offers this version by itself."
+            --notes "Automatic build of $GITHUB_SHA. The app downloads and offers this version by itself. If it does not work, install a szybka-tv-back-to file over it: accounts, filters and history stay."
       - name: Remove the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
