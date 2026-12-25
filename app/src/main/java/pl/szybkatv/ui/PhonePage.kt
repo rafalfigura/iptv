@@ -342,21 +342,23 @@ input[type=number]{width:74px;padding:9px}button:not(.row){background:#35507c;co
 @media(min-width:900px){nav{flex-wrap:wrap;justify-content:center;overflow:visible}}"""
 
         private const val JS = """'use strict';
-let busy=0;
+let busy=0,asked=0;
 const here=()=>location.pathname+location.search;
 const main=()=>document.querySelector('main');
 function filter(){const q=document.getElementById('q');if(q)document.querySelectorAll('[data-n]').forEach(e=>e.hidden=!e.dataset.n.includes(q.value.trim().toLowerCase()))}
 // Somebody is typing, choosing or reading, so the page must not change under their finger.
 const taken=()=>{const a=document.activeElement;return document.querySelector('[data-still]')||document.hidden||document.querySelector('details[open]')||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.type!=='checkbox'&&a.id!=='q')||[...document.querySelectorAll('main input[type=text],main textarea,main input[type=file]')].some(i=>i.value!==i.defaultValue)};
+// Older phones have no File.text().
+const read=x=>x.text?x.text():new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(r.error);r.readAsText(x)});
 const tell=t=>{const n=document.getElementById('n');if(n)n.textContent=t};
 async function load(url,opt,poll){
-  busy++;
+  busy++;const mine=++asked;
   try{
     const r=await fetch(url,opt),to=new URL(r.url);
     if(!r.ok){location.reload();return}
     if(to.pathname+to.search!==here()){location.href=to.href;return}
     const m=new DOMParser().parseFromString(await r.text(),'text/html').querySelector('main');
-    if(poll&&(busy>1||taken()))return;
+    if(poll&&(mine!==asked||busy>1||taken()))return;
     const open=[...document.querySelectorAll('details[open]')].map(d=>d.id);
     main().replaceWith(m);
     open.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});
@@ -370,7 +372,7 @@ async function send(f,b){
   const d=new URLSearchParams(new FormData(f));
   if(b&&b.name)d.append(b.name,b.value);
   const i=f.querySelector('input[type=file]'),x=i&&i.files[0];
-  if(x){busy++;tell('Wysyłam plik…');try{d.set('v',await x.text())}catch(e){tell('Telefon nie odczytał pliku „'+x.name+'” ('+e.name+'). Zapisz go w pamięci telefonu i wybierz jeszcze raz albo wklej jego treść.');return}finally{busy--}
+  if(x){busy++;tell('Wysyłam plik…');try{d.set('v',await read(x))}catch(e){tell('Telefon nie odczytał pliku „'+x.name+'” ('+e.name+'). Zapisz go w pamięci telefonu i wybierz jeszcze raz albo wklej jego treść.');return}finally{busy--}
     if(!d.get('v').trim()){tell('Plik „'+x.name+'” jest pusty');return}}
   load(f.action,{method:'POST',body:d});
 }

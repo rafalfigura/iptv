@@ -42,6 +42,12 @@ object RowOrder {
         return out
     }
 
+    /** Pinned rows that still stand where a pinned row stands after moving something to the order [now]; the rest was taken out of there by the viewer. */
+    fun pins(now: List<String>, old: List<String>): List<String> {
+        val kept = now.dropWhile { it in TOP && it !in old }.takeWhile { it in old }
+        return if (order(now, now, kept) == now) kept + old.filter { it !in now } else old.filter { it !in now }
+    }
+
     /** The order to save without "To watch", unless this very row was moved, now or before. */
     fun own(now: List<String>, old: List<String>, moved: Boolean) = merge(if (moved || WATCH in old) now else now - WATCH, old)
 

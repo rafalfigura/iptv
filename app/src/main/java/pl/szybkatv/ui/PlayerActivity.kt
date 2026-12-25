@@ -184,6 +184,7 @@ class PlayerActivity : Activity() {
     /** [at] is the place to start from without asking; [backup] when this is another source of the same channel. */
     private fun go(index: Int, at: Long = -1, backup: Boolean = false) {
         val n = PlayQueue.size
+        if (n == 0) return finish()
         val i = ((index % n) + n) % n
         save()
         current = null
@@ -665,6 +666,7 @@ class PlayerActivity : Activity() {
 
     private fun switchTo(i: Int) {
         val n = PlayQueue.size
+        if (n == 0) return finish()
         val to = ((i % n) + n) % n
         if (to == PlayQueue.index) return peek()
         // Channels only passed while switching do not count as previous.

@@ -75,7 +75,7 @@ class Settings(context: Context) {
     fun rowsOff(type: Int): List<String> = keys("rowsOff$type").orEmpty()
     fun setRowOff(type: Int, key: String, off: Boolean) = p.edit().putString("rowsOff$type", JSONArray(rowsOff(type) - key + if (off) listOf(key) else emptyList()).toString()).apply()
     fun resetRows(type: Int) = p.edit().putInt("rowMode$type", RowOrder.USED).remove("rowOwn$type").remove("rowPins$type").remove("rowsOff$type").apply()
-    private fun keys(name: String): List<String>? = p.getString(name, null)?.let { JSONArray(it) }?.let { a -> List(a.length()) { a.getString(it) } }
+    private fun keys(name: String): List<String>? = p.getString(name, null)?.let { try { JSONArray(it) } catch (e: org.json.JSONException) { null } }?.let { a -> List(a.length()) { a.optString(it) } }
 
     /** Any value by its key, for [Config]. */
     fun value(key: String, normal: Any): Any = p.all[key]?.takeIf { it.javaClass == normal.javaClass } ?: normal

@@ -9,8 +9,11 @@ import java.io.IOException
 
 class Info(val plot: String, val line: String, val people: List<Person>, val poster: String)
 
-/** Description, genre and cast: first from the database, then from TMDB and from the playlist server. Whatever is missing stays empty. */
-class Infos(private val db: Db, private val tmdb: Tmdb) {
+/**
+ * Description, genre and cast: first from the database, then from TMDB and from the playlist server. Whatever is missing stays empty.
+ * [later] stores without holding up the caller: a write waits for a running import, and somebody is looking at the screen.
+ */
+class Infos(private val db: Db, private val tmdb: Tmdb, private val later: (() -> Unit) -> Unit) {
     /** Stored earlier, no network. */
     fun saved(key: String): Info? = db.readableDatabase.rawQuery(
         "SELECT plot,line,people,poster FROM meta WHERE key=? AND at>${System.currentTimeMillis() - 30 * DiskCache.DAY}", arrayOf(key)
@@ -35,8 +38,8 @@ class Infos(private val db: Db, private val tmdb: Tmdb) {
         // No answer from the server is not the same as no description, so it is not stored for a month.
         if (!empty && !blocked) {
             val people = Person.text(info.people)
-            db.writableDatabase.execSQL("INSERT OR REPLACE INTO meta VALUES(?,?,?,?,?,?,?)", arrayOf<Any>(
-                i.key, info.plot, info.line, people, info.people.joinToString(" ; ") { Search.foldTitle(Names.norm(it.name)) }, info.poster, System.currentTimeMillis()))
+            later { db.writableDatabase.execSQL("INSERT OR REPLACE INTO meta VALUES(?,?,?,?,?,?,?)", arrayOf<Any>(
+                i.key, info.plot, info.line, people, info.people.joinToString(" ; ") { Search.foldTitle(Names.norm(it.name)) }, info.poster, System.currentTimeMillis())) }
         }
         return if (empty) null else info
     }

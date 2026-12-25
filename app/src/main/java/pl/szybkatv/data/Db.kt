@@ -177,14 +177,17 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     }
 
     /** Call after committing a transaction that changed the groups. */
-    fun regrouped() { cached = null }
+    fun regrouped() { synchronized(this) { groupsAt++; cached = null } }
+    private var groupsAt = 0
 
     /** Versions from all accounts, switched off ones too, because progress and favourites are shared with them. For playing and showing use [versions]. */
-    fun groups(): Groups = cached ?: readableDatabase.rawQuery("SELECT item,n FROM version ORDER BY n,rank", null).use { c ->
+    fun groups(): Groups { cached?.let { return it }; val at = synchronized(this) { groupsAt }; return read(at) }
+    /** Groups read while they were being changed are good for this one answer, but not for keeping. */
+    private fun read(at: Int): Groups = readableDatabase.rawQuery("SELECT item,n FROM version ORDER BY n,rank", null).use { c ->
         val items = LongArray(c.count); val group = LongArray(items.size)
         while (c.moveToNext()) { items[c.position] = c.getLong(0); group[c.position] = c.getLong(1) }
         Groups.sorted(items, group)
-    }.also { cached = it }
+    }.also { synchronized(this) { if (at == groupsAt) cached = it } }
 
     // --- switched off accounts ---
 
@@ -506,14 +509,18 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         "SELECT c.id,c.name,(SELECT COUNT(*) FROM item i WHERE i.kind=c.kind AND i.cat=c.id),c.kind,c.hidden FROM category c WHERE c.kind=$kind${awakeOnly("c")} ORDER BY c.id", null
     ).map { Category(it.getLong(0), it.getString(1), it.getInt(2) - (extra[it.getLong(0)] ?: 0), it.getInt(3)) to (it.getInt(4) == 1) } }
 
+    /**
+     * The numbers of [ids] are turned into names before waiting for a running import, because after it the same number can be another category.
+     */
     fun setHidden(ids: Collection<Long>, hidden: Boolean) {
+        val names = ids.chunked(500).flatMap { some -> readableDatabase.rawQuery("SELECT source,kind,raw FROM category WHERE id IN (${some.joinToString(",")})", null).map { arrayOf<Any>(it.getLong(0), it.getInt(1), it.getString(2)) } }
         val db = writableDatabase
         db.beginTransactionNonExclusive()
         try {
-            for (id in ids) {
-                if (hidden) db.execSQL("INSERT OR IGNORE INTO hidden(source,kind,raw) SELECT source,kind,raw FROM category WHERE id=$id")
-                else db.execSQL("DELETE FROM hidden WHERE EXISTS(SELECT 1 FROM category c WHERE c.id=$id AND c.source=hidden.source AND c.kind=hidden.kind AND c.raw=hidden.raw)")
-                db.execSQL("UPDATE category SET hidden=${if (hidden) 1 else 0} WHERE id=$id")
+            for (n in names) {
+                if (hidden) db.execSQL("INSERT OR IGNORE INTO hidden(source,kind,raw) VALUES(?,?,?)", n)
+                else db.execSQL("DELETE FROM hidden WHERE source=? AND kind=? AND raw=?", n)
+                db.execSQL("UPDATE category SET hidden=${if (hidden) 1 else 0} WHERE source=? AND kind=? AND raw=?", n)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -657,11 +664,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         db.execSQL("UPDATE state SET pos=?,dur=? WHERE key=?", arrayOf<Any>(pos, dur, key))
     }
 
-    fun hideCategory(id: Long) {
-        val db = writableDatabase
-        db.execSQL("INSERT OR IGNORE INTO hidden(source,kind,raw) SELECT source,kind,raw FROM category WHERE id=$id")
-        db.execSQL("UPDATE category SET hidden=1 WHERE id=$id")
-    }
+    fun hideCategory(id: Long) = setHidden(listOf(id), true)
 
     /** Categories of playlist [source] as "kind:raw name" with their numbers. */
     fun categoryKeys(source: Long): Map<String, Long> = readableDatabase.rawQuery("SELECT kind,raw,id FROM category WHERE source=$source", null).map { "${it.getInt(0)}:${it.getString(1)}" to it.getLong(2) }.toMap()

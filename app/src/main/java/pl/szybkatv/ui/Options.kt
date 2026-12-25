@@ -101,9 +101,9 @@ class Options(private val app: App) {
         add(info("Ostatnio") { active().minOfOrNull { it.updated }.let { if (it == null) "—" else if (it == 0L) "jeszcze nie" else SettingsActivity.moment(it) } + if (active().any { s.attempts(it.id).fails > 0 }) " · ostatnia próba nieudana" else "" })
         add(info("Następne") { if (s.listEvery == 0) "tylko ręcznie" else active().minOfOrNull { it.updated }?.let { SettingsActivity.next(it, s.listEvery) } ?: "—" })
         add(head("Program TV"))
-        // The address may contain a login, so the phone sees only the server.
-        add(Option("guide", "Dodatkowe źródło", Option.Type.TEXT, { s.guideUrl.ifBlank { "brak" }.substringAfter("://") }, chosen = { setOf(s.guideUrl) }, title = "Adres programu TV (XMLTV)",
-            phone = { if (s.guideUrl.isBlank()) "brak" else android.net.Uri.parse(s.guideUrl).host ?: "zapisane" }, set = { v ->
+        // The address may contain a login, so neither the list nor the phone shows it.
+        add(Option("guide", "Dodatkowe źródło", Option.Type.TEXT, { if (s.guideUrl.isBlank()) "brak" else "zapisane" }, chosen = { setOf(s.guideUrl) }, title = "Adres programu TV (XMLTV)",
+            set = { v ->
                 val url = v.trim()
                 if (url.isNotEmpty() && !Regex("https?://\\S+").matches(url)) "Adres musi zaczynać się od http:// lub https://"
                 else { s.guideUrl = url; app.refreshGuide(); "" }

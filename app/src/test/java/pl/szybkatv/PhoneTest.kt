@@ -151,7 +151,7 @@ class PhoneTest {
         }
         val settings = o.section(3) + o.section(4) + o.section(6); assertTrue(settings.count { it.type == Option.Type.SWITCH } >= 6)
         for (p in everyPage()) { val r = get(p); assertEquals(p, 200, r.code); for (s in secrets) assertFalse("$p: ${s.take(8)}", s in r.body); assertFalse(p, Regex("(?i)m3u|xtream|get\\.php").containsMatchIn(r.body)) }
-        assertTrue("epg.example" in get("/?s=1").body)
+        assertFalse("epg.example" in get("/?s=1").body)
         assertFalse(ShadowLog.getLogs().any { l -> secrets.any { it in l.msg.orEmpty() || it in l.throwable?.stackTraceToString().orEmpty() } })
         assertFalse(secrets.any { it in screen() })
     }
@@ -229,6 +229,24 @@ class PhoneTest {
         send("id" to "0", "url" to "http://c.example/x?username=ktos&password=tajne-w-linku"); answer(false); assertFalse("tajne-w-linku" in form()); assertTrue("zapamiętane, zostaw puste" in form())
         send("id" to "0", "do" to "clear"); assertTrue(app.unsaved.isEmpty()); assertFalse("zapamiętane" in form())
         send("id" to "1", "pass" to "inne-haslo"); answer(false); val edit = form(1); assertTrue("anulowany" in edit); for (s in secrets + "inne-haslo") assertFalse(s, s in edit)
+    }
+
+    @Test fun seriesOpensAgainAfterAnError() {
+        val s = Robolectric.buildActivity(SourcesActivity::class.java).setup().get(); val db = app.db.writableDatabase
+        db.execSQL("INSERT INTO category(source,kind,name,raw,adult,hidden) VALUES(1,2,'S','S',0,0)")
+        val i = Item::class.java.let { app.db.run { db.execSQL("INSERT INTO item VALUES(1,1,2,1,'Serial','serial','',0,0,0,0,0,'','1','','1:s:1','','','','','Serial',0)"); item(1)!! } }
+        db.execSQL("ALTER TABLE state RENAME TO state2"); Play.click(s, i); settle(20); db.execSQL("ALTER TABLE state2 RENAME TO state")
+        val at = Play::class.java.getDeclaredField("loading").apply { isAccessible = true }; assertEquals(0L, at.getLong(Play))
+    }
+
+    @Test fun numberOfAnotherCategoryAfterAnImport() {
+        val db = app.db.writableDatabase; fun put(id: Int, raw: String) = db.execSQL("INSERT INTO category(id,source,kind,name,raw,adult,hidden) VALUES($id,1,1,'$raw','$raw',0,0)")
+        put(1, "Sport"); put(2, "Kino"); app.db.readableDatabase.rawQuery("SELECT 1", null).close()
+        // The import holds the database and gives the numbers the other way round.
+        db.beginTransactionNonExclusive()
+        val t = thread { app.db.setHidden(listOf(1), true) }; Thread.sleep(300)
+        db.execSQL("DELETE FROM category"); put(1, "Kino"); put(2, "Sport"); db.setTransactionSuccessful(); db.endTransaction(); t.join(5_000)
+        assertEquals(setOf("1:Sport"), app.db.hiddenKeys(1))
     }
 
     @Test fun missingNetworkListIsNotACrash() {

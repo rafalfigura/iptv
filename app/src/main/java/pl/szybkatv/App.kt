@@ -127,7 +127,7 @@ class App : Application() {
         db.strict = settings::strict
         finder = Finder(db, guide)
         tmdb = Tmdb(this, settings)
-        infos = Infos(db, tmdb)
+        infos = Infos(db, tmdb, ::write)
         wikidata = Wikidata(DiskCache(File(cacheDir, "wikidata"), { 20_000_000L }))
         episodes = DiskCache(File(cacheDir, "episodes"), { 50_000_000L })
         images = Images(this, tmdb)

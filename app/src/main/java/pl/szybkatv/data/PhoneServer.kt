@@ -32,7 +32,7 @@ class HomeNet(val address: InetAddress, private val prefix: Int) {
             NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter { it.isUp && usable(it.name, it.isLoopback, it.isPointToPoint) }.sortedBy { !it.name.startsWith("eth") }
                 .flatMap { it.interfaceAddresses }.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress && it.networkPrefixLength in 8..30 }
                 ?.let { HomeNet(it.address, it.networkPrefixLength.toInt()) }
-        } catch (e: IOException) { null }
+        } catch (e: IOException) { null } catch (e: RuntimeException) { null }
 
         fun usable(name: String, loop: Boolean, point: Boolean) = !loop && !point && Regex("(wlan|eth|en|wl)[a-z0-9]*").matches(name)
     }

@@ -84,8 +84,8 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
                 // Since Android 8 both states arrive by themselves right afterwards.
                 if (Build.VERSION.SDK_INT < 26) ready(n, cm.getNetworkCapabilities(n), cm.getLinkProperties(n))
             }
-            override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) = ready(n, c = c)
-            override fun onLinkPropertiesChanged(n: Network, l: LinkProperties) = ready(n, l = l)
+            override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) = safely(n) { ready(n, c = c) }
+            override fun onLinkPropertiesChanged(n: Network, l: LinkProperties) = safely(n) { ready(n, l = l) }
             override fun onLost(n: Network) { if (isCurrent(n)) update(null) }
         })
         checks.scheduleWithFixedDelay({ if (visible) recheck() }, 1, 1, TimeUnit.MINUTES)
@@ -93,11 +93,18 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
 
     @Synchronized private fun isCurrent(n: Network) = n == network
 
+    /** The system calls this on its own thread, where an exception would close the app. What failed counts as no connection. */
+    private fun safely(n: Network, act: () -> Unit) {
+        try { act() } catch (e: RuntimeException) { if (isCurrent(n)) update(null) }
+    }
+
     @Synchronized
     private fun update(n: Network?) {
-        tunnel?.close()
+        val old = tunnel
         tunnel = null
-        network = if (n != null && cm.bindProcessToNetwork(n)) n else null
+        old?.close()
+        // Without a bound network nothing connects, so a failure here can only close the way out.
+        network = try { if (n != null && cm.bindProcessToNetwork(n)) n else null } catch (e: RuntimeException) { null }
         capable = false
         link = null
         place = null

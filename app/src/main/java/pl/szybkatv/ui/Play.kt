@@ -132,7 +132,11 @@ object Play {
                 val p = PlayQueue.of(app, i) ?: return@soon
                 return@soon app.ui { if (!activity.isDestroyed) { PlayQueue.vod(listOf(p), 0, ask = ask); open(activity) } }
             }
-            val got = fetch(app, app.db.item(app.db.continued(i.id)) ?: i)
+            val got = try { fetch(app, app.db.item(app.db.continued(i.id)) ?: i) } catch (e: Exception) {
+                // Otherwise OK on this series would do nothing until the app is restarted.
+                app.ui { loading = 0; if (!activity.isDestroyed) Toast.makeText(activity, "Nie udało się wczytać odcinków", Toast.LENGTH_LONG).show() }
+                throw e
+            }
             val show = got.show
             val all = got.details?.episodes
             val e = all?.let(::next)

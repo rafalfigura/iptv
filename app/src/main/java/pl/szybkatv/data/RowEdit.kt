@@ -13,7 +13,7 @@ object RowEdit {
     fun save(app: App, type: Int, keys: List<String>, watch: Boolean) {
         val s = app.settings
         s.setRowOwn(type, RowOrder.own(keys, s.rowOwn(type).orEmpty(), watch))
-        s.setRowPins(type, emptyList())
+        s.setRowPins(type, RowOrder.pins(keys, s.rowPins(type)))
         s.setRowMode(type, RowOrder.OWN)
         app.changed()
     }

@@ -60,8 +60,9 @@ class Tunnel(private val servers: List<InetSocketAddress>, private val sockets: 
     /** Breaks everything that went through this tunnel. */
     fun close() {
         closed = true
-        client.dispatcher.cancelAll()
-        client.connectionPool.evictAll()
+        // New connections are already refused; breaking the old ones must not stop halfway.
+        try { client.dispatcher.cancelAll() } catch (e: RuntimeException) { }
+        try { client.connectionPool.evictAll() } catch (e: RuntimeException) { }
     }
 
     fun resolve(host: String): List<InetAddress> {

@@ -94,7 +94,8 @@ class PhoneActivity : Activity(), PhonePage.Tv {
         if (link != drawn) { drawn = link; qr.setImageDrawable(if (link.isEmpty()) null else BitmapDrawable(resources, draw(link)).apply { paint.isFilterBitmap = false }) }
         address.text = if (waiting) s!!.address else ""
         code.text = if (waiting) s!!.code.chunked(3).joinToString(" ") else ""
-        state.text = when { s == null -> "Telewizor nie jest w sieci domowej"; s.stopped -> "Czas minął albo było za dużo prób. Wybierz „Nowy kod”."; waiting -> "Czekam na telefon"; else -> "Telefon połączony" }
+        state.text = when { s == null && !app.vpn.connected && app.vpn.state != pl.szybkatv.data.Vpn.State.NOT_INSTALLED -> "Strona czeka na sieć. Połącz Surfsharka, a kod wróci sam."
+            s == null -> "Telewizor nie jest w sieci domowej"; s.stopped -> "Czas minął albo było za dużo prób. Wybierz „Nowy kod”."; waiting -> "Czekam na telefon"; else -> "Telefon połączony" }
         hint.text = if (waiting && !s!!.seen && net?.let(app.vpn::hides) == true) BLOCKED else if (waiting && !s!!.seen && System.currentTimeMillis() - since > 60_000)
             "Telefon się nie łączy? Sprawdź, czy jest w tym samym Wi-Fi co telewizor. Jeśli to nie pomaga, wpisz dane pilotem; krótki klucz API TMDB ma tylko 32 znaki." else ""
     }
