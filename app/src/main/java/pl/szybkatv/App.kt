@@ -125,7 +125,7 @@ class App : Application() {
         db.join = { settings.join }
         db.off = settings::off
         db.strict = settings::strict
-        finder = Finder(db, guide)
+        finder = Finder(db)
         tmdb = Tmdb(this, settings)
         infos = Infos(db, tmdb, ::write)
         wikidata = Wikidata(DiskCache(File(cacheDir, "wikidata"), { 20_000_000L }))
@@ -327,7 +327,7 @@ class App : Application() {
                 settings.setAttempts(source.id, Settings.Attempts(fails, now, held?.count ?: past.held, if (held != null) now else past.heldAt))
                 named(source, if (e is IOException) (e.message ?: "błąd połączenia") else if (e is OutOfMemoryError) "lista jest za duża dla pamięci urządzenia" else "nie udało się odczytać listy")
             } finally { if (importing.decrementAndGet() == 0) stopping = false }
-            if (ok) settings.guideAt = 0
+            if (ok) guide.expire()
             if (ok) try { db.shrunk(Home.query(settings).with(Query.ANY)).take(20).forEach { Log.w("SzybkaTV", "Mniej niż połowa: $it") } } catch (e: Exception) { }
             report(message, finished = true, changed = ok)
             if (importing.get() == 0) refreshGuide()
@@ -338,7 +338,7 @@ class App : Application() {
     /** "Refresh now": all playlists and the TV guide, without waiting for the due time. */
     fun refreshAll() = read {
         val all = db.sources().filter { !settings.paused(it.id) }
-        ui { if (!isImporting) { settings.guideAt = 0; all.forEach { refresh(it) }; if (all.isEmpty()) refreshGuide() } }
+        ui { if (!isImporting) { imports.execute { guide.expire() }; all.forEach { refresh(it) }; if (all.isEmpty()) refreshGuide() } }
     }
 
     fun changed() { retag(); errors.learn(); dataVersion++; launcherSoon() }

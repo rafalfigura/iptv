@@ -31,7 +31,7 @@ class GuideView(activity: Activity, private val picked: (Item?, Slot?) -> Unit, 
     private val gap = context.dp(2)
     private val pad = context.dp(7)
     private val logo = context.dp(28)
-    private val lines = LruCache<Long, Line>(300)
+    private val lines = LruCache<Long, Line>(120)
     private var version = 0
     private var asked = -1
 

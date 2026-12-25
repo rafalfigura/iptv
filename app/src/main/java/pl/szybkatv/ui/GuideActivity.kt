@@ -79,7 +79,9 @@ class GuideActivity : Activity() {
                 empty.text = if (ids.isEmpty()) "Nie ma tu kanałów." else ""
                 empty.visible(ids.isEmpty()); view.visible(ids.isNotEmpty())
                 tomorrow.visible(until > Timeline.day(now, 1, 6))
-                view.show(ids, start, Timeline.floor(now) - 2 * Timeline.HOUR, minOf(Timeline.ceil(until), Timeline.day(now, 2, 0)), keep)
+                view.show(ids, start, Timeline.floor(now) - 2 * Timeline.HOUR, minOf(Timeline.ceil(until), Timeline.day(now, 8, 0)), keep)
+                // Opened from a search result: straight to that broadcast.
+                intent.getLongExtra("at", 0).takeIf { it > now && !keep }?.let(view::jump)
                 if (ids.isNotEmpty() && !keep) view.requestFocus()
             }
         }
@@ -90,19 +92,12 @@ class GuideActivity : Activity() {
         title.text = p?.title ?: if (item == null) "" else "Brak programu"
         line.text = if (item == null) "" else listOf(if (p != null) "${day(p.start)}, ${hours(p)}" else "", item.name).filter { it.isNotEmpty() }.joinToString("  ·  ")
         text.text = p?.text.orEmpty()
-        val next = view.place.view >= Timeline.day(System.currentTimeMillis(), 1, 0)
-        today.isActivated = !next; tomorrow.isActivated = next
+        val place = view.place.view
+        val next = place >= Timeline.day(System.currentTimeMillis(), 1, 0)
+        today.isActivated = !next; tomorrow.isActivated = next && place < Timeline.day(System.currentTimeMillis(), 2, 0)
     }
 
-    private fun day(t: Long): String {
-        val now = System.currentTimeMillis()
-        return when {
-            t < Timeline.day(now, 0, 0) -> "Wczoraj"
-            t < Timeline.day(now, 1, 0) -> "Dziś"
-            t < Timeline.day(now, 2, 0) -> "Jutro"
-            else -> "Pojutrze"
-        }
-    }
+    private fun day(t: Long) = pl.szybkatv.core.Airings.day(t, System.currentTimeMillis()).replaceFirstChar { it.uppercase() }
 
     private fun choose() {
         val names = listOf("Wszystkie", "Ulubione") + groups.map { "${it.name}  (${it.count})" }
@@ -125,6 +120,6 @@ class GuideActivity : Activity() {
     }
 
     companion object {
-        fun open(a: Activity, id: Long = -1) = a.startActivity(Intent(a, GuideActivity::class.java).putExtra("id", id))
+        fun open(a: Activity, id: Long = -1, /** The moment to show; 0 is now. */ at: Long = 0) = a.startActivity(Intent(a, GuideActivity::class.java).putExtra("id", id).putExtra("at", at))
     }
 }

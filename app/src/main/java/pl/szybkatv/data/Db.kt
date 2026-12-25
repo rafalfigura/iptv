@@ -433,6 +433,31 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
 
     // --- Start tab ---
 
+    /** Those of the channels with these keys that the viewer can see, as key and item. */
+    fun channels(keys: Collection<String>, f: Query): List<Pair<String, Station>> = keys.chunked(400).flatMap { part ->
+        val args = ArrayList(part)
+        readableDatabase.rawQuery("SELECT i.key,i.id,i.name,i.region,i.logo FROM item i WHERE i.key IN (${marks(part)}) AND i.kind=0" + filters(f, args, few = true), args.toTypedArray())
+            .map { it.getString(0) to Station(it.getLong(1), it.getString(2), it.getString(3), it.getString(4)) }
+    }
+    class Station(val id: Long, val name: String, val region: String, val logo: String)
+
+    /** Keys of all channels the viewer can see. */
+    fun channelKeys(f: Query): Set<String> {
+        val args = ArrayList<String>()
+        return readableDatabase.rawQuery("SELECT i.key FROM item i WHERE i.kind=0" + filters(f, args), args.toTypedArray()).map { it.getString(0) }.toSet()
+    }
+
+    /** Identifiers of the channels with these keys. */
+    fun channelIds(keys: Set<String>): Set<Long> = readableDatabase.rawQuery("SELECT id,key FROM item WHERE kind=0", null)
+        .use { c -> HashSet<Long>().also { while (c.moveToNext()) if (c.getString(1) in keys) it += c.getLong(0) } }
+
+    /** The TV guide has its own file since 0.1.5. The empty tables stay, because earlier versions, to which one can go back, fill them again. */
+    fun dropOldGuide(): Boolean {
+        if (readableDatabase.rawQuery("SELECT 1 FROM programme LIMIT 1", null).use { !it.moveToFirst() }) return false
+        writableDatabase.execSQL("DELETE FROM programme"); writableDatabase.execSQL("DELETE FROM guide")
+        return true
+    }
+
     /** The current identifier of the item with the given key, if it passes the filters. */
     fun idOf(key: String, kind: Int, f: Query): Long? {
         val args = arrayListOf(key)

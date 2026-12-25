@@ -43,7 +43,7 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
     }
 
     /** A request of one tile; without [view] it is a picture in reserve or for a view that draws many at once. */
-    private class Ask(val view: View?, val key: String, val urls: List<String>, val w: Int, val h: Int, val tier: Int, val make: (Bitmap) -> Bitmap?, val show: (Bitmap) -> Unit) {
+    private class Ask(val view: View?, val key: String, val urls: List<String>, val w: Int, val h: Int, val tier: Int, val make: (Bitmap, String) -> Bitmap?, val show: (Bitmap) -> Unit) {
         @Volatile var dead = false
         @Volatile var cancel: (() -> Unit)? = null
     }
@@ -124,7 +124,7 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
             val wait = failed[u] ?: 0
             if (wait > System.currentTimeMillis()) { again = minOf(again ?: wait, wait); continue }
             try {
-                bmp = raw(u, a.w, a.h) { a.cancel = it }?.let { r -> try { a.make(r) } catch (e: OutOfMemoryError) { null } }
+                bmp = raw(u, a.w, a.h) { a.cancel = it }?.let { r -> try { a.make(r, u) } catch (e: OutOfMemoryError) { null } }
                 if (bmp != null) break
             } catch (e: Exception) {
                 // The account server is busy with playback: a fallback picture now, and the same address again after the film.
@@ -155,7 +155,7 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
 
     /** [spare] is a second address when the first does not work; "tmdb:…" means a cover from TMDB. */
     fun load(view: ImageView, url: String, width: Int, height: Int, spare: String = "") =
-        request(Ask(view, "$url@$width", usable(listOf(url, spare)).distinct(), width, height, 2, { it }) { view.setImageBitmap(it) }) { view.setImageBitmap(null) }
+        request(Ask(view, "$url@$width", usable(listOf(url, spare)).distinct(), width, height, 2, { b, _ -> b }) { view.setImageBitmap(it) }) { view.setImageBitmap(null) }
 
     /** A view that draws by itself and gets a picture ready to the pixel. */
     interface Canvas { fun show(b: Bitmap?) }
@@ -164,12 +164,12 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
     enum class Style { POSTER, WIDE, LOGO }
 
     /** What a tile shows and in what size. */
-    class Art(val urls: List<String>, val style: Style, val w: Int, val h: Int) { val key get() = "${urls.firstOrNull().orEmpty()}@$style$w" }
+    class Art(val urls: List<String>, val style: Style, val w: Int, val h: Int, /** The last resort: a channel logo, shown whole on a dark field. */ val logo: String = "") { val key get() = "${urls.firstOrNull().orEmpty()}@$style$w" }
 
     /** The first working address. Cropping, rounding and the shadow are made in the background, so that drawing is plain copying. */
     fun art(view: Canvas, art: Art) = request(ask(view as View, art, 2) { view.show(it) }) { view.show(null) }
 
-    private fun ask(view: View?, art: Art, tier: Int, show: (Bitmap) -> Unit) = Ask(view, art.key, usable(art.urls), art.w, art.h, tier, { finish(it, art.style, art.w, art.h) }, show)
+    private fun ask(view: View?, art: Art, tier: Int, show: (Bitmap) -> Unit) = Ask(view, art.key, usable(art.urls + art.logo), art.w, art.h, tier, { b, u -> if (u == art.logo && u !in art.urls) badge(b, art.w, art.h) else finish(b, art.style, art.w, art.h) }, show)
 
     /** The tile shows nothing now. */
     fun forget(view: View) { asks.remove(view)?.let { it.dead = true; queue.drop(it); view.removeOnAttachStateChangeListener(watch) } }
@@ -211,6 +211,16 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val s = maxOf(w.toFloat() / raw.width, h.toFloat() / raw.height)
         android.graphics.Canvas(out).drawBitmap(raw, Matrix().apply { setScale(s, s); postTranslate((w - raw.width * s) / 2, (h - raw.height * s) * if (raw.height > raw.width) 0.25f else 0.5f) }, Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    /** A channel logo in place of a picture: in the upper part of the field, because the caption is at the bottom. */
+    private fun badge(raw: Bitmap, w: Int, h: Int): Bitmap? {
+        val small = logo(raw, w / 2, h * 2 / 5) ?: return null
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        c.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CARD })
+        c.drawBitmap(small, (w - small.width) / 2f, (h * 0.36f - small.height / 2f).coerceAtLeast(0f), null)
         return out
     }
 
@@ -274,7 +284,7 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
     fun bitmap(url: String, size: Int, done: () -> Unit): Bitmap? {
         val key = "$url@$size"
         memory.get(key)?.let { return it }
-        if (url.startsWith("http") && waiting.add(key)) want(Ask(null, key, listOf(url), size, size, 2, { it }) { waiting -= key; done() })
+        if (url.startsWith("http") && waiting.add(key)) want(Ask(null, key, listOf(url), size, size, 2, { b, _ -> b }) { waiting -= key; done() })
         return null
     }
 

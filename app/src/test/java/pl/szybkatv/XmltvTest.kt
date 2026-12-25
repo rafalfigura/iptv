@@ -38,4 +38,14 @@ class XmltvTest {
         M3u.read("#EXTM3U url-tvg=\"http://a/x.xml,http://b/y.gz\"\n#EXTINF:-1 tvg-id=\"Q.pl\" tvg-name=\"Kanał Q\",Q\nhttp://h/1.ts\n".reader().buffered(), { urls += it }) { e = it }
         assertEquals(listOf("http://a/x.xml", "http://b/y.gz"), urls); assertEquals("Q.pl", e!!.epg); assertEquals("Kanał Q", e!!.other)
     }
+
+    @Test fun details() {
+        val xml = """<tv><programme start="20261223190000 +0000" stop="20261223210000 +0000" channel="A"><title>Diuna</title><category lang="pl">film</category><category>s-f</category>
+            <episode-num system="onscreen">E6</episode-num><date>20210915</date><icon src="https://x.example/a.jpg"/></programme>
+            <programme start="20261223210000 +0000" stop="20261223220000 +0000" channel="A"><title>Fakty</title></programme></tv>"""
+        val l = ArrayList<Xmltv.Show>()
+        Xmltv.read(xml.byteInputStream(), { _, _ -> }, { _, _, _ -> true }) { l += it }
+        assertEquals(listOf("film", "s-f"), l[0].categories); assertEquals("E6", l[0].episode); assertEquals(2021, l[0].year); assertEquals("https://x.example/a.jpg", l[0].icon)
+        assertTrue(l[1].categories.isEmpty() && l[1].episode.isEmpty() && l[1].year == 0 && l[1].icon.isEmpty())
+    }
 }

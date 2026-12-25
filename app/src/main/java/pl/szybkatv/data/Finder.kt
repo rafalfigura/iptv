@@ -9,7 +9,7 @@ import pl.szybkatv.core.Search
 class Hit(val id: Long, val why: String, val foreign: Boolean = false, /** Only similar: there was a typo. */ val fuzzy: Boolean = false)
 
 /** Search over the whole database. Call off the main thread, always from the same thread. */
-class Finder(private val db: Db, private val guide: Guide) {
+class Finder(private val db: Db) {
     private var words: Dictionary? = null
     private var version = -1
 
@@ -24,14 +24,12 @@ class Finder(private val db: Db, private val guide: Guide) {
 
     private class Found(val id: Long, val outside: Boolean, val rating: Float, val rank: Int, val title: Int, val far: Int)
 
-    /** Cast and the current programme; slower than titles, so the screen adds them only afterwards. */
+    /** Cast; slower than titles, so the screen adds it only afterwards. */
     fun more(raw: String, q: Query, person: Person? = null): List<Hit> {
         val text = Search.Text(raw)
         if (text.folded.length <= 2) return emptyList()
         val out = LinkedHashMap<Long, Hit>()
         for ((id, name) in people(text.folded, q, person)) if (id !in out) out[id] = Hit(id, "w obsadzie: $name")
-        if (q.kind == Query.ANY || q.kind == Kind.LIVE)
-            for ((id, title) in guide.onNow(text, q)) if (id !in out) out[id] = Hit(id, "leci teraz: $title")
         return out.values.toList()
     }
 

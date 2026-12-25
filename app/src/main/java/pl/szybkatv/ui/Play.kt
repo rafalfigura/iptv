@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.widget.Toast
 import pl.szybkatv.App
+import pl.szybkatv.core.Airing
+import pl.szybkatv.core.Airings
+import pl.szybkatv.core.Showing
 import pl.szybkatv.core.DiskCache
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Seek
@@ -216,6 +219,44 @@ object Play {
                     AlertDialog.Builder(activity).setTitle(list[n].title).setMessage("${hours(list[n])}\n\n${list[n].text.ifEmpty { "Brak opisu." }}").show()
                 }
                 b.show()
+            }
+        }
+    }
+
+    fun kindOf(a: Airing) = when (a.kind) { Kind.MOVIE -> "Film"; Kind.SERIES -> "Serial"; else -> "" }
+
+    /** Other broadcasts of the same title than [but], one per line. */
+    fun others(a: Airing, but: Showing, now: Long, limit: Int = 4): String {
+        val rest = a.showings.filter { it !== but && it.stop > now }
+        val lines = rest.take(limit).map { "${Airings.time(it, now)}  ${it.channel}" }
+        return if (rest.isEmpty()) "" else (listOf("Także:") + lines + (if (rest.size > limit) listOf("i jeszcze ${rest.size - limit}") else emptyList())).joinToString("\n")
+    }
+
+    fun channel(activity: Activity, s: Showing) {
+        val app = activity.app
+        app.soon { val i = app.db.item(s.item); app.ui { if (i != null && !activity.isDestroyed) click(activity, i) } }
+    }
+
+    /** OK on a broadcast: one that is on now plays at once, a future one asks what to do. */
+    fun airing(activity: Activity, a: Airing) {
+        val app = activity.app
+        val now = System.currentTimeMillis()
+        val s = a.next(now) ?: return Toast.makeText(activity, "Ta audycja już się skończyła", Toast.LENGTH_SHORT).show()
+        if (s.on(now)) return channel(activity, s)
+        app.search {
+            val text = app.guide.text(s)
+            // Only the same title of the same kind; a programme that is neither a film nor a series is not looked for.
+            val have = if (a.kind == Airings.OTHER) null else app.finder.same(pl.szybkatv.data.Title(listOf(Airings.base(a.title, a.kind)), a.year, if (a.kind == Airings.UNKNOWN) -1 else a.kind), pl.szybkatv.data.Home.query(app.settings).with(pl.szybkatv.data.Query.ANY))
+                .firstOrNull()?.let(app.db::item)
+            app.ui {
+                if (activity.isFinishing) return@ui
+                val rest = others(a, s, now, 8)
+                val b = AlertDialog.Builder(activity).setTitle(a.title)
+                    .setMessage(listOf(listOf("${Airings.time(s, now)}–${Airings.hour(s.stop)}", s.channel, kindOf(a), if (a.year > 0) "${a.year}" else "").filter { it.isNotEmpty() }.joinToString("  ·  "), text.ifEmpty { "Brak opisu." }, rest).filter { it.isNotEmpty() }.joinToString("\n\n"))
+                    .setPositiveButton("Włącz kanał teraz") { _, _ -> channel(activity, s) }
+                    .setNeutralButton("Pokaż w programie TV") { _, _ -> GuideActivity.open(activity, s.item, s.start) }
+                if (have != null) b.setNegativeButton("Obejrzyj z listy") { _, _ -> click(activity, have) }
+                b.show().ignoreHeldOk()
             }
         }
     }

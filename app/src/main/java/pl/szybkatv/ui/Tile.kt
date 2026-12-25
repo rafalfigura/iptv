@@ -21,6 +21,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import pl.szybkatv.App
 import pl.szybkatv.R
+import pl.szybkatv.core.Airing
+import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Quality
 import pl.szybkatv.core.Seek
@@ -48,6 +50,16 @@ class Cover(private val app: App, context: Context, private val w: Int, private 
 
     init {
         addView(stand, LayoutParams(MATCH, MATCH)); addView(picture, LayoutParams(MATCH, MATCH))
+    }
+
+    /** A broadcast from the TV guide: its picture, and without one the logo of the channel. */
+    fun bind(a: Airing) {
+        stand.text = a.title
+        stand.setBackgroundColor(CARD)
+        val urls = Tile.pictures(a, wide = false)
+        picture.scaleType = if (urls.isEmpty()) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        picture.setPadding(0, 0, 0, 0)
+        app.images.load(picture, urls.firstOrNull() ?: a.showings[0].logo, w, h, urls.getOrNull(1).orEmpty())
     }
 
     fun bind(i: Item?) {
@@ -92,6 +104,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
     private var tagWidth = 0f
 
     private var item: Item? = null
+    private var air: Airing? = null
     private var picture: Bitmap? = null
     private var name = ""
     private var info = ""
@@ -114,7 +127,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
 
     /** The big title is needed only without a picture, and its layout is the most expensive part of binding. */
     private fun layoutTitle() {
-        val full = item?.name.orEmpty()
+        val full = air?.title ?: item?.name.orEmpty()
         val rows = if (tag.isNotEmpty() && !poster) 2 else 3
         if (picture != null || title?.text?.toString() == full && titleRows == rows) return
         titleRows = rows
@@ -126,9 +139,27 @@ class Tile(private val app: App, context: Context, private val look: Look, width
     fun art(i: Item) = if (i.kind == Kind.LIVE) Images.Art(i.pictures(false), Images.Style.LOGO, (box.width() * 0.63f).toInt(), (box.height() * 0.48f).toInt())
         else Images.Art(i.pictures(!poster), if (poster) Images.Style.POSTER else Images.Style.WIDE, pictureW, pictureH)
 
+    /** A broadcast from the TV guide: the title, and below it the channel and the hour. */
+    fun bind(a: Airing) {
+        val now = System.currentTimeMillis()
+        val s = a.next(now) ?: a.showings.last()
+        item = null; air = a
+        tag = ""; tagWidth = 0f
+        done = if (s.on(now)) (now - s.start).toFloat() / (s.stop - s.start) else 0f
+        val room = box.width() - 2 * pad
+        name = TextUtils.ellipsize(a.title, small, room, TextUtils.TruncateAt.END).toString()
+        // The hour always stays whole; a long channel name gives way.
+        val time = "  ·  ${Airings.time(s, now)}"
+        info = TextUtils.ellipsize(s.channel, tiny, room - tiny.measureText(time), TextUtils.TruncateAt.END).toString() + time
+        contentDescription = listOf("W programie TV", if (a.kind == Kind.MOVIE || a.kind == Kind.SERIES) KIND_LABEL[a.kind] else "", a.title, s.channel, Airings.time(s, now)).filter { it.isNotEmpty() }.joinToString(", ")
+        app.images.art(this, Images.Art(pictures(a, wide = true), Images.Style.WIDE, pictureW, pictureH, s.logo))
+        layoutTitle()
+        invalidate()
+    }
+
     /** [note] replaces the ordinary line of details. */
     fun bind(i: Item?, now: Programme? = null, note: String? = null) {
-        item = i
+        item = i; air = null
         // Episodes have no type icon and no account mark: they all come from one account.
         tag = if (icon) app.tag(i) else ""
         tagWidth = if (tag.isEmpty()) 0f else mark.measureText(tag) + dp(9f)
@@ -154,7 +185,15 @@ class Tile(private val app: App, context: Context, private val look: Look, width
     override fun onDraw(c: Canvas) {
         val i = item
         val p = picture
-        if (i == null) { fill.color = CARD; c.drawRoundRect(box, radius, radius, fill) }
+        val a = air
+        if (a != null) {
+            if (p != null) c.drawBitmap(p, box.left, box.top, copy) else { fill.color = CARD; c.drawRoundRect(box, radius, radius, fill) }
+            broadcast(c, a.kind)
+            tiny.color = if (p != null) Color.WHITE else DIM
+            val bottom = foot(c, if (p != null) name else "")
+            if (p == null) title?.let { big(c, it, box.top + dp(24f), bottom) }
+        }
+        else if (i == null) { fill.color = CARD; c.drawRoundRect(box, radius, radius, fill) }
         else if (i.kind == Kind.LIVE || p == null) plain(c, i, p)
         else if (poster) {
             c.drawBitmap(p, box.left, box.top, copy)
@@ -198,14 +237,28 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         val top = box.top + dp(if (logo == null && !poster && tag.isNotEmpty()) 26f else 3f)
         val middle = (top + bottom) / 2
         if (logo != null) c.drawBitmap(logo, box.centerX() - logo.width / 2f, maxOf(top, middle - logo.height / 2f), copy)
-        else title?.let {
-            c.save()
-            c.translate(box.centerX() - it.width / 2f, maxOf(top, middle - it.height / 2f))
-            it.draw(c)
-            c.restore()
-        }
+        else title?.let { big(c, it, top, bottom) }
         tag(c)
     }
+
+    private fun big(c: Canvas, t: StaticLayout, top: Float, bottom: Float) {
+        c.save()
+        c.translate(box.centerX() - t.width / 2f, maxOf(top, (top + bottom) / 2 - t.height / 2f))
+        t.draw(c)
+        c.restore()
+    }
+
+    /** A calendar on a bright field says that this is a broadcast and not something from the playlist; next to it the kind, when it is known. */
+    private fun broadcast(c: Canvas, kind: Int) {
+        val x = box.left + dp(5f); val y = box.top + dp(5f)
+        fill.color = ACCENT
+        part.set(x, y, x + dp(20f), y + dp(20f)); c.drawRoundRect(part, dp(5f), dp(5f), fill)
+        val d = calendar ?: context.getDrawable(R.drawable.ic_air)!!.mutate().also { calendar = it }
+        d.setBounds((x + dp(3f)).toInt(), (y + dp(3f)).toInt(), (x + dp(17f)).toInt(), (y + dp(17f)).toInt())
+        d.draw(c)
+        if (kind == Kind.MOVIE || kind == Kind.SERIES) icon(c, kind, dp(23f))
+    }
+    private var calendar: Drawable? = null
 
     /** Text and the bar at the bottom edge; returns where they start. */
     private fun foot(c: Canvas, first: String): Float {
@@ -237,9 +290,9 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         c.drawText(tag, right - tagWidth + dp(4.5f), y + dp(10f) - (mark.fontMetrics(0) + mark.fontMetrics(1)) / 2, mark)
     }
 
-    private fun icon(c: Canvas, kind: Int) {
+    private fun icon(c: Canvas, kind: Int, shift: Float = 0f) {
         if (!icon) return
-        val x = box.left + dp(5f); val y = box.top + dp(5f)
+        val x = box.left + dp(5f) + shift; val y = box.top + dp(5f)
         fill.color = 0xB30E1116.toInt()
         part.set(x, y, x + dp(20f), y + dp(20f)); c.drawRoundRect(part, dp(5f), dp(5f), fill)
         val d = icons[kind] ?: context.getDrawable(ICON[kind])!!.mutate().also { icons[kind] = it }
@@ -265,6 +318,12 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         fun grow(v: View, on: Boolean) {
             v.translationZ = if (on) 1f else 0f
             v.animate().scaleX(if (on) 1.035f else 1f).scaleY(if (on) 1.035f else 1f).setDuration(110).start()
+        }
+
+        /** The picture from the guide, then from TMDB, which is asked only about what is certainly a film or a series. */
+        fun pictures(a: Airing, wide: Boolean): List<String> {
+            val tmdb = if (a.kind == Kind.MOVIE || a.kind == Kind.SERIES) "${if (wide) "tmdbw" else "tmdb"}:${a.kind}:0:${a.year}:${Airings.base(a.title, a.kind)}" else ""
+            return listOf(a.icon, tmdb).filter { it.isNotEmpty() }
         }
 
         fun meta(i: Item) = listOf(if (i.year > 0) "${i.year}" else "", Quality.label(i.quality), if (i.fav) "★" else "")

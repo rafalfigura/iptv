@@ -10,7 +10,10 @@ import javax.xml.parsers.SAXParserFactory
 
 /** Reads a TV guide in the XMLTV format as a stream, so the file size does not burden memory. */
 object Xmltv {
-    class Show(val channel: String, val start: Long, val stop: Long, val title: String, val text: String)
+    class Show(
+        val channel: String, val start: Long, val stop: Long, val title: String, val text: String,
+        val categories: List<String> = emptyList(), /** Any episode number, as written. */ val episode: String = "", val year: Int = 0, /** Address of a picture. */ val icon: String = "",
+    )
 
     /**
      * [channel] receives the station's identifier and names. [wanted] decides by station and time
@@ -23,7 +26,9 @@ object Xmltv {
         val handler = object : DefaultHandler() {
             private var id = ""; private var start = 0L; private var stop = 0L
             private var title = ""; private var text = ""
+            private var episode = ""; private var year = 0; private var icon = ""
             private val names = ArrayList<String>()
+            private val categories = ArrayList<String>()
             private val buffer = StringBuilder()
             private var inside = 0
             private var reading = false
@@ -37,10 +42,12 @@ object Xmltv {
                     "programme" -> {
                         id = a.getValue("channel").orEmpty()
                         start = time(a.getValue("start").orEmpty()); stop = time(a.getValue("stop").orEmpty())
-                        title = ""; text = ""
+                        title = ""; text = ""; episode = ""; year = 0; icon = ""; categories.clear()
                         inside = if (start > 0 && wanted(id, start, stop)) 2 else 0
                     }
-                    else -> if (inside == 1 && tag == "display-name" || inside == 2 && (tag == "title" && title.isEmpty() || tag == "desc" && text.isEmpty())) {
+                    else -> if (inside == 2 && tag == "icon") { if (icon.isEmpty()) icon = a.getValue("src").orEmpty().trim() }
+                    else if (inside == 1 && tag == "display-name" || inside == 2 && (tag == "title" && title.isEmpty() || tag == "desc" && text.isEmpty() ||
+                            tag == "category" || tag == "episode-num" && episode.isEmpty() || tag == "date" && year == 0)) {
                         reading = true; buffer.setLength(0)
                     }
                 }
@@ -52,12 +59,15 @@ object Xmltv {
                 val tag = name(local, qName)
                 if (reading) when (tag) {
                     "display-name" -> { names += buffer.toString().trim(); reading = false }
-                    "title" -> { title = buffer.toString().trim(); reading = false }
-                    "desc" -> { text = buffer.toString().trim(); reading = false }
+                    "title" -> { title = buffer.toString().replace("\\\"", "\"").trim(); reading = false }
+                    "desc" -> { text = buffer.toString().replace("\\\"", "\"").trim(); reading = false }
+                    "category" -> { if (categories.size < 8) categories += buffer.toString().trim(); reading = false }
+                    "episode-num" -> { episode = buffer.toString().trim(); reading = false }
+                    "date" -> { year = buffer.toString().trim().take(4).toIntOrNull()?.takeIf { it in 1900..2100 } ?: 0; reading = false }
                 }
                 if (tag == "channel") { channel(id, names.toList()); inside = 0 }
                 if (tag == "programme") {
-                    if (inside == 2 && title.isNotEmpty()) show(Show(id, start, stop, title, text))
+                    if (inside == 2 && title.isNotEmpty()) show(Show(id, start, stop, title, text, categories.toList(), episode, year, icon))
                     inside = 0
                 }
             }

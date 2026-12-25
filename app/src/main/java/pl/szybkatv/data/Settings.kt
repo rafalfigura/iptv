@@ -35,10 +35,11 @@ class Settings(context: Context) {
         set(v) = p.edit().putInt("section", v).apply()
     var guideUrl: String
         get() = p.getString("guideUrl", GUIDE)!!
-        set(v) = p.edit().putString("guideUrl", v).putLong("guideAt", 0).apply()
+        set(v) = p.edit().putString("guideUrl", v).apply()
+    /** When any part of the TV guide was last stored. The old key "guideAt" goes away, so that an earlier version, after going back to it, downloads its own guide at once. */
     var guideAt: Long
-        get() = p.getLong("guideAt", 0)
-        set(v) = p.edit().putLong("guideAt", v).apply()
+        get() = p.getLong("guideSaved", 0)
+        set(v) = p.edit().putLong("guideSaved", v).remove("guideAt").apply()
     var wikidata: Boolean
         get() = p.getBoolean("wikidata", true)
         set(v) = p.edit().putBoolean("wikidata", v).apply()

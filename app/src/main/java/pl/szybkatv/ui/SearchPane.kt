@@ -11,6 +11,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import pl.szybkatv.core.Airing
+import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.People
 import pl.szybkatv.core.Seek
@@ -32,12 +34,17 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private var request = 0
     private var hits = emptyList<Hit>()
     private var items = emptyMap<Long, Item>()
+    /** Broadcasts from the TV guide; those of an unknown kind wait under Films and Series until something tells what they are. */
+    private var airs = emptyList<Airing>()
+    private var type = Query.ANY
+    private fun aired() = airs.filter { type == Query.ANY || type == Kind.LIVE || it.kind == type }
+    private var shownAir: Airing? = null
     private var now = emptyMap<String, Programme>()
     private var shown: Item? = null
 
     private val side = context.dp(270)
     val list = HitGrid(activity, resources.displayMetrics.widthPixels - context.dp(26 + 30 + 12) - side, { Play.click(activity, it, liveIds()) },
-        { i -> Play.menu(activity, i) { new -> if (new != null) replace(new); changed() } }) { previewSoon(it.id) }
+        { i -> Play.menu(activity, i) { new -> if (new != null) replace(new); changed() } }, { Play.airing(activity, it) }) { previewSoon(it) }
     private val empty = context.label("", 15f, DIM, lines = 3)
     private val cover = Cover(app, context, context.dp(84), context.dp(122))
     private val title = context.label(size = 17f, lines = 2, bold = true)
@@ -72,7 +79,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
 
     var above: () -> View? = { null }
 
-    fun enter(): View? = if (hits.isEmpty()) null else list
+    fun enter(): View? = if (hits.isEmpty() && aired().isEmpty()) null else list
 
     /** The list and the panel side by side: right always goes to the panel buttons, left back to the list. */
     override fun focusSearch(focused: View, direction: Int): View? {
@@ -97,6 +104,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         // A person from a button: their films and series together, whatever is selected on the bar. Typed text stays within the selected type.
         val qs = if (who == null) listOf(q) else listOf(q.with(Kind.MOVIE), q.with(Kind.SERIES))
         val n = ++request
+        type = if (who == null) q.kind else Query.ANY
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({
             app.search {
@@ -106,12 +114,17 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
                 val built = SystemClock.elapsedRealtime() - t
                 val found = if (who == null) app.finder.find(text, q) else qs.flatMap { app.finder.more(text, it, who) }
                 Log.i("SzybkaTV", "Szukanie: ${found.size} wyników w ${SystemClock.elapsedRealtime() - t - built} ms, słownik $built ms")
-                publish(n, found) { empty.text = if (who == null) "Nic nie pasuje do „$text”." else "Szukam filmów i seriali z tą osobą…"; empty.visible(found.isEmpty()) }
+                publish(n, found, fresh = true) { empty.text = if (who == null) "Nic nie pasuje do „$text”." else "Szukam filmów i seriali z tą osobą…"; empty.visible(found.isEmpty()) }
                 if (who != null) return@search
                 val t2 = SystemClock.elapsedRealtime()
                 val more = app.finder.more(text, q)
-                Log.i("SzybkaTV", "Obsada i program: ${more.size} w ${SystemClock.elapsedRealtime() - t2} ms")
+                Log.i("SzybkaTV", "Obsada: ${more.size} w ${SystemClock.elapsedRealtime() - t2} ms")
                 add(n, more)
+                if (n != request) return@search
+                val t3 = SystemClock.elapsedRealtime()
+                val aired = app.guide.search(text, q)
+                Log.i("SzybkaTV", "Program TV w szukaniu: ${aired.size} w ${SystemClock.elapsedRealtime() - t3} ms")
+                if (aired.isNotEmpty()) app.ui { if (n == request) showAirs(aired.map { a -> told?.takeIf { it.first == n }?.let { Airings.recognise(a, it.second) } ?: a }) }
             }
         }, wait)
         if (text.trim().length >= 3) handler.postDelayed({ if (n == request) outside(n, text.trim(), qs, who) }, wait + if (who != null) 0 else 600)
@@ -146,6 +159,8 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         } finally { done() } }
         val more = if (app.settings.wikidata && who == null) quiet(emptyList()) { app.wikidata.titles(text) } else emptyList()
         found(n, titles + more, q) { "pasuje tytuł: ${it.names.first()}" }
+        val works = (titles + more).filter { it.kind >= 0 }.map { Airings.Work(it.names, it.year, it.kind) }
+        if (works.isNotEmpty()) app.ui { if (n == request) { told = n to works; showAirs(airs.map { Airings.recognise(it, works) }) } }
     }
 
     /** Which of these titles are on the playlists. */
@@ -171,24 +186,38 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         }
     }
 
-    private fun publish(n: Int, found: List<Hit>, then: () -> Unit) {
+    /** Titles from TMDB for the query of this number: they may tell what kind a broadcast is. */
+    private var told: Pair<Int, List<Airings.Work>>? = null
+
+    private fun showAirs(new: List<Airing>) {
+        if (new.map { it.id to it.kind } == airs.map { it.id to it.kind }) return
+        val keep = list.hasFocus()
+        airs = new
+        if (aired().isEmpty()) return
+        fill(keep)
+        empty.visible(false); panel.visible(true)
+        previewSoon(list.current)
+    }
+
+    private fun publish(n: Int, found: List<Hit>, fresh: Boolean = false, then: () -> Unit) {
         val rows = app.db.itemsInOrder(found.map { it.id })
         val programmes = app.guide.now(rows.filter { it.kind == Kind.LIVE }.map { it.key })
         app.ui {
             if (n != request) return@ui
             val keep = list.hasFocus()
             hits = found
+            if (fresh) airs = emptyList()
             items = rows.associateBy { it.id }
             now = programmes
             fill(keep)
-            panel.visible(hits.isNotEmpty())
+            panel.visible(hits.isNotEmpty() || aired().isNotEmpty())
             if (grab && hits.isNotEmpty()) { grab = false; if (activity.currentFocus is android.widget.EditText) list.requestFocus() }
             then()
             previewSoon(list.current)
         }
     }
 
-    private fun fill(keep: Boolean) = list.show(hits.mapNotNull { items[it.id] }, now, ::note, keep)
+    private fun fill(keep: Boolean) = list.show(hits.mapNotNull { items[it.id] }, now, ::note, keep, aired()) { i -> hits.any { it.id == i.id && it.fuzzy } }
 
     /** Under the title only what the tile does not show: the stopping point or the reason for the hit. The year and the rest are in the preview. */
     private fun note(i: Item) = if (Seek.canResume(i.pos, i.dur)) "Wznów ${Seek.time(i.pos)}" else why(i.id).ifEmpty { if (i.kind == Kind.LIVE) "Brak programu" else "" }
@@ -200,16 +229,40 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
 
     private fun previewSoon(id: Long) {
         handler.removeCallbacksAndMessages(PREVIEW)
-        handler.postAtTime({ items[id]?.let { if (it !== shown) preview(it, null) } }, PREVIEW, SystemClock.uptimeMillis() + 250)
+        handler.postAtTime({
+            items[id]?.let { if (it !== shown) preview(it, null) }
+            airs.firstOrNull { it.id == id }?.let { if (it !== shownAir) preview(it) }
+        }, PREVIEW, SystemClock.uptimeMillis() + 250)
+    }
+
+    private fun add(text: String, act: () -> Unit) = buttons.addView(context.button(text, act).apply { textSize = 12f; setPadding(dp(12), dp(9), dp(12), dp(9)); }, params(WRAP, WRAP, right = dp(6)))
+
+    /** A broadcast: when and where, the description, and all the other hours and channels. */
+    private fun preview(a: Airing) {
+        shown = null; shownAir = a
+        val now = System.currentTimeMillis()
+        val s = a.next(now) ?: a.showings.last()
+        cover.bind(a)
+        title.text = a.title
+        meta.text = listOf(Play.kindOf(a), if (a.year > 0) "${a.year}" else "", s.channel, Airings.time(s, now)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        castTitle.visible(false); cast.removeAllViews()
+        buttons.removeAllViews()
+        add(if (s.on(now)) "Oglądaj" else "Włącz kanał") { Play.channel(activity, s) }
+        add("Program TV") { GuideActivity.open(activity, s.item, s.start) }
+        val rest = Play.others(a, s, now)
+        plot.text = rest
+        app.read {
+            val text = app.guide.text(s)
+            app.ui { if (shownAir === a) plot.text = listOf(rest, text).filter { it.isNotEmpty() }.joinToString("\n\n") }
+        }
     }
 
     private fun preview(i: Item, given: Info?) {
-        shown = i
+        shown = i; shownAir = null
         cover.bind(i)
         title.text = i.name
         fill(i, given)
         buttons.removeAllViews()
-        fun add(text: String, act: () -> Unit) = buttons.addView(context.button(text, act).apply { textSize = 12f; setPadding(dp(12), dp(9), dp(12), dp(9)); }, params(WRAP, WRAP, right = dp(6)))
         when (i.kind) {
             Kind.LIVE -> { add("Oglądaj") { Play.click(activity, i, liveIds()) }; add("Program TV") { Play.schedule(activity, i) } }
             Kind.MOVIE -> add(if (Seek.canResume(i.pos, i.dur)) "Wznów / od początku" else "Odtwórz") { Play.click(activity, i) }
