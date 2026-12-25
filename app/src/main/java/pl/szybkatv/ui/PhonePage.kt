@@ -11,10 +11,15 @@ import pl.szybkatv.data.Errors
 import pl.szybkatv.data.PhoneServer
 import pl.szybkatv.data.Query
 import pl.szybkatv.data.RowEdit
+import pl.szybkatv.data.Source
+import pl.szybkatv.data.Unsaved
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
-/** The page on the phone: the same sections and items as on the TV. Never sends back stored passwords, logins or addresses. */
+/**
+ * The page on the phone: the same sections and items as on the TV. Never sends back stored passwords, logins or addresses.
+ * Data that could not be saved comes back to the form, except for the password and links that may contain one.
+ */
 class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
     /** The TV screen; called on the main thread. */
     interface Tv {
@@ -29,7 +34,7 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
     private var version = -1
     @Volatile private var notice = ""
     @Volatile private var noticed = 0L
-    /** Waits for an answer on the TV or for the account server. */
+    /** Waits for an answer on the TV. */
     @Volatile private var waits = ""
 
     private fun say(text: String) { notice = text; noticed = System.currentTimeMillis() }
@@ -88,8 +93,8 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
         tv.changed(o.name + if (o.type == Option.Type.SWITCH || o.type == Option.Type.CHOICE || o.type == Option.Type.MULTI) ": ${o.value()}" else "")
     }
 
-    private fun confirm(q: Ask, yes: () -> Unit) = main {
-        if (tv.ask(q, { waits = ""; yes() }, { waits = ""; say("Anulowane na telewizorze") })) { waits = "Potwierdź na telewizorze: ${q.title}"; notice = "" }
+    private fun confirm(q: Ask, no: () -> Unit = {}, yes: () -> Unit) = main {
+        if (tv.ask(q, { waits = ""; yes() }, { waits = ""; no(); say("Anulowane na telewizorze") })) { waits = "Potwierdź na telewizorze: ${q.title}"; notice = "" }
         else say("Najpierw odpowiedz na pytanie na telewizorze")
     }
 
@@ -97,12 +102,19 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
     private fun account(f: Map<String, String>): Boolean {
         val id = number(f["id"])
         val was = if (id == 0L) null else app.db.source(id) ?: run { say("Tego konta już nie ma"); return true }
+        if (f["do"] == "clear") { app.unsaved.remove(id); say("Wyczyszczono"); return false }
+        val u = app.unsaved[id]?.draft
         fun kept(name: String, old: String?) = f[name].orEmpty().trim().ifEmpty { old.orEmpty() }
-        val d = Draft(kept("name", was?.name), kept("url", was?.url), kept("user", was?.user), kept("pass", was?.pass), kept("agent", was?.userAgent), kept("tag", was?.let { app.settings.tag(it.id) }))
-        d.missing().let { if (it.isNotEmpty()) { say(it); return false } }
-        confirm(Ask(if (was == null) "Dodać konto wpisane na telefonie?" else "Zapisać zmiany konta z telefonu?", "Dane zapiszą się dopiero wtedy, gdy serwer je przyjmie.", "Zapisz")) {
-            waits = "Sprawdzam konto na serwerze"
-            Accounts.save(app, was, d) { error -> waits = ""; say(error.ifEmpty { "Konto zapisane, lista się wczytuje" }); tv.changed(if (error.isEmpty()) "Konto zapisane" else error) }
+        val user = kept("user", was?.user)
+        // The form does not show these two, so an empty field means the remembered value; a password makes no sense without a login.
+        val url = kept("url", u?.url?.takeIf(::secret) ?: was?.url)
+        val pass = kept("pass", if (user.isEmpty()) "" else u?.pass?.ifEmpty { null } ?: was?.pass)
+        val d = Draft(kept("name", was?.name), url, user, pass, kept("agent", was?.userAgent), kept("tag", was?.let { app.settings.tag(it.id) }))
+        fun hold(reason: String) { app.unsaved[id] = Unsaved(d, reason) }
+        d.missing().let { if (it.isNotEmpty()) { hold(it); say(it); return false } }
+        hold("Czeka na potwierdzenie na telewizorze.")
+        confirm(Ask(if (was == null) "Dodać konto wpisane na telefonie?" else "Zapisać zmiany konta z telefonu?", "Konto zapisze się od razu, a lista pobierze się przez Surfsharka.", "Zapisz"), no = { hold("Zapis anulowany na telewizorze.") }) {
+            Accounts.save(app, was, d) { error -> waits = ""; val text = error.ifEmpty { if (app.vpn.connected) "Konto zapisane, lista się wczytuje" else "Konto zapisane, czeka na Surfsharka" }; say(text); tv.changed(text) }
         }
         return true
     }
@@ -203,7 +215,7 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
         val s = (query["s"]?.toIntOrNull() ?: 0).coerceIn(0, Options.SECTIONS.size - 1)
         return when (path) {
             "/" -> { val back = "/?s=$s"; main { options.resolve { }; page(Options.SECTIONS[s], s, options.section(s).filter { !it.tvOnly }.joinToString("") { draw(it, Form(token, back)) }) } }
-            "/account" -> { val id = number(query["id"]); val was = if (id == 0L) null else app.db.source(id); page(if (was == null) "Dodaj konto" else "Edytuj konto", 0, accountForm(id, was != null, Form(token, "/?s=0"))) }
+            "/account" -> { val id = number(query["id"]); val was = if (id == 0L) null else app.db.source(id); page(if (was == null) "Dodaj konto" else "Edytuj konto", 0, accountForm(id, was, Form(token, "/?s=0"))) }
             "/rows" -> type(query["type"]).let { t -> val list = RowEdit.list(app, t); main { page("Ułóż rzędy", HOME, rowList(t, list, Form(token, "/rows?type=$t"))) } }
             "/categories" -> kind(query["kind"]).let { k -> page("Ukryte kategorie", HOME, categoryList(k, app.db.allCategories(k), Form(token, "/categories?kind=$k"))) }
             "/errors" -> { val n = query["a"]?.toIntOrNull() ?: -1; page("Historia błędów", ABOUT, errorList(Errors.Area.entries.getOrNull(n), Form(token, "/errors?a=$n"))) }
@@ -236,13 +248,19 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
         }
     }
 
-    private fun input(name: String, hint: String) = "<input name=$name type=text placeholder=\"${esc(hint)}\" autocomplete=off autocapitalize=none autocorrect=off spellcheck=false maxlength=4000>"
+    private fun input(name: String, hint: String, value: String = "") = "<input name=$name type=text value=\"${esc(value)}\" placeholder=\"${esc(hint)}\" autocomplete=off autocapitalize=none autocorrect=off spellcheck=false maxlength=4000>"
 
-    private fun accountForm(id: Long, edit: Boolean, f: Form): String {
-        val hint = if (edit) "zapisane, puste zostawia bez zmian" else ""
-        return f.open("/account", "class=card", "id" to "$id") + listOf("name" to "Nazwa (dowolna)", "tag" to "Skrót (do ${Tags.MAX} znaków), widoczny przy kilku kontach", "url" to "Adres serwera lub link do listy", "user" to "Login (jeśli dostawca go podał)", "pass" to "Hasło (jeśli dostawca je podał)", "agent" to "User-Agent (tylko gdy dostawca wymaga)")
-            .joinToString("") { (n, t) -> "<label>${esc(t)}${input(n, hint)}</label>" } + "<button>Zapisz</button></form><p class=note>Zapis trzeba jeszcze potwierdzić na telewizorze.</p>"
+    private fun accountForm(id: Long, was: Source?, f: Form): String {
+        val saved = if (was != null) "zapisane, puste zostawia bez zmian" else ""
+        val u = app.unsaved[id]; val d = u?.draft
+        val shown = if (d == null) emptyMap() else mapOf("name" to d.name, "tag" to d.tag, "url" to d.url.takeUnless { secret(it) || it == was?.url }.orEmpty(), "user" to d.user.takeUnless { it == was?.user }.orEmpty(), "agent" to d.agent.takeUnless { it == was?.userAgent }.orEmpty())
+        fun hint(n: String) = if (d != null && (n == "pass" && d.pass.isNotEmpty() || n == "url" && secret(d.url))) "zapamiętane, zostaw puste" else saved
+        return (if (u == null) "" else "<p class=note>Konto nie zostało zapisane. ${esc(u.reason)} Wpisane dane zostały, hasła strona nie pokazuje.</p>") + f.open("/account", "class=card", "id" to "$id") + listOf("name" to "Nazwa (dowolna)", "tag" to "Skrót (do ${Tags.MAX} znaków), widoczny przy kilku kontach", "url" to "Adres serwera lub link do listy", "user" to "Login (jeśli dostawca go podał)", "pass" to "Hasło (jeśli dostawca je podał)", "agent" to "User-Agent (tylko gdy dostawca wymaga)")
+            .joinToString("") { (n, t) -> "<label>${esc(t)}${input(n, hint(n), shown[n].orEmpty())}</label>" } + "<button>Zapisz</button></form>${if (u == null) "" else "${f.open("/account", "", "id" to "$id", "do" to "clear")}<button class=row>Wyczyść wpisane dane</button></form>"}<p class=note>Zapis trzeba jeszcze potwierdzić na telewizorze.</p>"
     }
+
+    /** A link with a question mark usually carries the login and password; one with @ may too. */
+    private fun secret(url: String) = '?' in url || '@' in url
 
     private fun rowList(type: Int, list: List<pl.szybkatv.data.Home.Entry>, f: Form): String {
         val pins = app.settings.rowPins(type); val mode = app.settings.rowMode(type)

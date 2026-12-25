@@ -83,10 +83,11 @@ class Options(private val app: App) {
             })
             add(switch("strict:${s.id}", "Pokazuj tylko pozycje oznaczone wybranym językiem", "tak", if (app.settings.regions.isEmpty()) "nie, najpierw wybierz język treści" else "nie", { app.settings.strict(s.id) }) { app.settings.setStrict(s.id, it); app.changed() })
             add(Option("account:${s.id}", "Edytuj", Option.Type.LINK))
-            add(Option("check:${s.id}", "Sprawdź połączenie", Option.Type.BUTTON, set = { app.checkHealth(); "" }))
+            add(Option("check:${s.id}", if (s.updated == 0L) "Spróbuj ponownie" else "Sprawdź połączenie", Option.Type.BUTTON, set = { app.checkHealth(); if (s.updated == 0L && !app.isImporting && !app.settings.paused(s.id)) app.refresh(s); "" }))
             add(Option("pause:${s.id}", if (app.settings.paused(s.id)) "Włącz" else "Wyłącz", Option.Type.BUTTON, set = { pause(s); "" }))
             add(Option("remove:${s.id}", "Usuń", Option.Type.BUTTON, ask = { removal(s, many) }, set = { delete(s); "" }))
         }
+        app.unsaved[0]?.let { add(note("Wpisane konto nie zostało zapisane. ${it.reason} Dane czekają w „Dodaj konto”.")) }
         add(Option("account:0", "Dodaj konto", Option.Type.LINK))
     }
 
@@ -230,7 +231,10 @@ class Options(private val app: App) {
 
     private fun active() = facts.sources.filter { !app.settings.paused(it.id) }
 
-    private fun state(s: Source): String {
+    /** An account whose list has never loaded is still saved, and the viewer should know that. */
+    private fun state(s: Source) = condition(s).let { if (s.updated == 0L && !app.settings.paused(s.id) && it != "działa") "zapisane, $it" else it }
+
+    private fun condition(s: Source): String {
         val h = app.health
         val blocked = app.accounts[s.id]?.let { Health.blockedAccount(it.status) }
         return when {

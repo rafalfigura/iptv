@@ -184,10 +184,56 @@ class PhoneTest {
         val s = app.db.source(1)!!; assertEquals(listOf("Moje", "http://tajny.serwer.example:8080", "tajny-login", "nowe-haslo", "tajny-agent"), listOf(s.name, s.url, s.user, s.pass, s.userAgent))
         assertTrue("podaj hasło", "/account?id=0" in post("/account", "t" to t, "id" to "0", "url" to "http://b.example", "user" to "x").header("Location")); assertEquals(1, app.db.sources().size)
         replies = { """{"user_info":{"auth":"0"}}""" }
-        post("/account", "t" to t, "id" to "0", "url" to "http://b.example", "user" to "x", "pass" to "zle"); settle(); answer(true); assertEquals("serwer odmówił", 1, app.db.sources().size); assertTrue("Zły login" in get("/?s=0").body)
+        post("/account", "t" to t, "id" to "0", "url" to "http://b.example", "user" to "x", "pass" to "zle"); settle(); answer(true); settle(20); assertEquals("zapisane mimo odmowy serwera", 2, app.db.sources().size); assertEquals("x", app.db.source(2)!!.user); set("remove:2", ""); answer(true)
         // Closing the screen means no consent.
         set("remove:1", ""); c.pause(); settle(15); assertEquals(1, app.db.sources().size)
         c.resume(); settle(); cookie = ""; join(); set("remove:1", ""); answer(true); assertTrue(app.db.sources().isEmpty())
+    }
+
+    private fun form(id: Int = 0) = get("/account?id=$id").body
+    private fun send(vararg f: Pair<String, String>) { post("/account", "t" to token(), *f); settle() }
+
+    @Test fun accountIsSavedWithoutSurfshark() {
+        join(); val guard = Net.guard; var asked = 0; replies = { asked++; """{"user_info":{"auth":"1","status":"Active"}}""" }
+        Net.guard = { throw Vpn.Blocked("Brak połączenia z Surfsharkiem") }; Vpn::class.java.getDeclaredField("state").apply { isAccessible = true }.set(app.vpn, Vpn.State.DISCONNECTED)
+        send("id" to "0", "name" to "Kino", "url" to "http://b.example:88/get. php?username=nowy-login&password=nowe-haslo&type=m3u_plus"); answer(true); settle(20)
+        val s = app.db.sources().single { it.name == "Kino" }
+        assertEquals(listOf("http://b.example:88", "nowy-login", "nowe-haslo", true), listOf(s.url, s.user, s.pass, s.xtream)); assertEquals("nic bez tunelu", 0, asked)
+        assertTrue("Konto zapisane, czeka na Surfsharka" in screen()); val page = get("/?s=0").body
+        assertTrue("zapisane, czeka na Surfsharka" in page && "Spróbuj ponownie" in page); assertFalse("nowe-haslo" in page || "nowy-login" in page)
+        // The same account twice.
+        send("id" to "0", "url" to "b.example:88", "user" to "nowy-login", "pass" to "inne"); answer(true); settle(20)
+        assertEquals(2, app.db.sources().size); assertTrue("Takie konto już jest: Kino" in form())
+        // After connecting it loads by itself.
+        Net.guard = guard; Vpn::class.java.getDeclaredField("state").apply { isAccessible = true }.set(app.vpn, Vpn.State.CONFIRMED)
+        val idle = java.util.concurrent.CountDownLatch(1); app.refreshDue { idle.countDown() }; repeat(100) { if (idle.count > 0) settle(1) }; assertTrue("ponawia po połączeniu", asked > 0)
+    }
+
+    @Test fun wrongNewDataKeepsTheListAndHistory() {
+        join(); val db = app.db.writableDatabase; db.execSQL("UPDATE source SET updated=5"); db.execSQL("INSERT INTO hidden VALUES(1,1,'Filmy')"); val items = app.db.counts(1).toList()
+        replies = { """{"user_info":{"auth":"0"}}""" }
+        send("id" to "1", "pass" to "inne-haslo"); answer(true); settle(30)
+        val s = app.db.source(1)!!; assertEquals("inne-haslo", s.pass); assertEquals(5L, s.updated); assertEquals(1, app.db.hiddenKeys(1).size); assertEquals(items, app.db.counts(1).toList())
+        val page = get("/?s=0").body; for (x in secrets + "inne-haslo") assertFalse(x, x in page)
+    }
+
+    @Test fun typedAccountSurvivesNoAnswer() {
+        join(); send("id" to "0", "name" to "Kino", "url" to "http://b.example", "user" to "nowy-login", "pass" to "nowe-haslo", "agent" to "")
+        assertTrue("Czeka na potwierdzenie" in form()); answer(false); assertTrue("anulowany" in form()); assertEquals(1, app.db.sources().size)
+        for (x in listOf("Kino", "http://b.example", "nowy-login")) assertTrue(x, "value=\"$x\"" in form()); assertFalse("nowe-haslo" in form() || "nowe-haslo" in screen())
+        c.pause(); c.resume(); settle(); cookie = ""; join(); assertTrue("po nowym kodzie", "value=\"nowy-login\"" in form())
+        val tv = Robolectric.buildActivity(SourcesActivity::class.java).setup().get(); settle(); assertTrue(listOf("Kino", "http://b.example", "nowy-login", "nowe-haslo").all { it in texts(tv.window.decorView) }); tv.finish()
+        send("id" to "0", "name" to "Kino", "url" to "http://b.example", "user" to "nowy-login", "pass" to ""); answer(true); settle(20)
+        assertEquals("nowe-haslo", app.db.sources().single { it.name == "Kino" }.pass); assertTrue(app.unsaved.isEmpty()); assertFalse("nowy-login" in form())
+        // A link with a password and data already stored do not come back to the phone.
+        send("id" to "0", "url" to "http://c.example/x?username=ktos&password=tajne-w-linku"); answer(false); assertFalse("tajne-w-linku" in form()); assertTrue("zapamiętane, zostaw puste" in form())
+        send("id" to "0", "do" to "clear"); assertTrue(app.unsaved.isEmpty()); assertFalse("zapamiętane" in form())
+        send("id" to "1", "pass" to "inne-haslo"); answer(false); val edit = form(1); assertTrue("anulowany" in edit); for (s in secrets + "inne-haslo") assertFalse(s, s in edit)
+    }
+
+    @Test fun missingNetworkListIsNotACrash() {
+        c.pause(); a.home = { null }; c.resume(); settle(); assertNull(a.server); assertTrue("nie jest w sieci domowej" in screen())
+        a.home = { HomeNet(InetAddress.getByName("127.0.0.1"), 32) }; shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2)); assertNotNull("wraca sam", a.server); assertFalse(server.stopped)
     }
 
     @Test fun configurationThroughThePhone() {

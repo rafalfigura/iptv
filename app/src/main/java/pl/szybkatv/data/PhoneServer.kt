@@ -28,7 +28,8 @@ class HomeNet(val address: InetAddress, private val prefix: Int) {
     companion object {
         /** A Wi-Fi card or a cable with a private address; the VPN tunnel has a private address too, so it is skipped. */
         fun find(): HomeNet? = try {
-            NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && usable(it.name, it.isLoopback, it.isPointToPoint) }.sortedBy { !it.name.startsWith("eth") }
+            // Android returns null for a moment while the VPN is disconnecting.
+            NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter { it.isUp && usable(it.name, it.isLoopback, it.isPointToPoint) }.sortedBy { !it.name.startsWith("eth") }
                 .flatMap { it.interfaceAddresses }.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress && it.networkPrefixLength in 8..30 }
                 ?.let { HomeNet(it.address, it.networkPrefixLength.toInt()) }
         } catch (e: IOException) { null }

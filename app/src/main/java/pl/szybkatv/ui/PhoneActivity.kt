@@ -63,12 +63,16 @@ class PhoneActivity : Activity(), PhonePage.Tv {
 
     private fun begin() {
         end()
+        connect()
+        last.text = ""
+        tick.run()
+    }
+
+    private fun connect() {
         val net = home()
         server = try { net?.let { PhoneServer(it, PhonePage(app, this)) } } catch (e: java.io.IOException) { null }
         server?.target = intent.getStringExtra(TARGET)?.takeIf { it.startsWith("/") } ?: "/"
         since = System.currentTimeMillis()
-        last.text = ""
-        tick.run()
     }
 
     private fun end() {
@@ -78,7 +82,7 @@ class PhoneActivity : Activity(), PhonePage.Tv {
     }
 
     private val tick = object : Runnable {
-        override fun run() { server?.tick(); show(); if (server?.stopped == false) handler.postDelayed(this, 1000) }
+        override fun run() { if (server == null) connect(); server?.tick(); show(); if (server?.stopped != true) handler.postDelayed(this, 1000) }
     }
 
     private fun show() {

@@ -101,6 +101,8 @@ class App : Application() {
 
     /** The last server answer about each account; kept in memory only. */
     val accounts = java.util.concurrent.ConcurrentHashMap<Long, Account>()
+    /** Accounts typed but not saved, by account number; 0 is a new one. */
+    val unsaved = java.util.concurrent.ConcurrentHashMap<Long, pl.szybkatv.data.Unsaved>()
     /** The visible screen learns here that the state of Surfshark or IPTV has changed. */
     var onLink: (() -> Unit)? = null
     /** The visible screen learns here about a new version of the app. */
@@ -314,7 +316,7 @@ class App : Application() {
                 // The viewer does not want it now, so it does not come back by itself for a few hours.
                 settings.setAttempts(source.id, Settings.Attempts(maxOf(3, past.fails), now, past.held, past.heldAt))
                 named(source, "odświeżanie przerwane")
-            } catch (e: Halted) { interrupted += source.id; "" } catch (e: Vpn.Blocked) { if (manual) named(source, "czeka na Surfsharka") else "" }
+            } catch (e: Halted) { interrupted += source.id; "" } catch (e: Vpn.Blocked) { interrupted += source.id; if (manual) named(source, "czeka na Surfsharka") else "" }
             // Running out of memory on a huge playlist is a failed attempt too, not the end of all refreshing.
             catch (e: Throwable) {
                 Log.w("SzybkaTV", "Import: ${e.javaClass.simpleName}")

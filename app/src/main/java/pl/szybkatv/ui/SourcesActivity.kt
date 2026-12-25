@@ -14,6 +14,7 @@ import pl.szybkatv.core.Tags
 import pl.szybkatv.data.Accounts
 import pl.szybkatv.data.Draft
 import pl.szybkatv.data.Source
+import pl.szybkatv.data.Unsaved
 
 /** Adding and editing an account. Data is saved only when the server accepts it. */
 class SourcesActivity : Activity() {
@@ -58,18 +59,23 @@ class SourcesActivity : Activity() {
                     addView(row().apply {
                         addView(save, params(WRAP, WRAP, right = dp(8)))
                         addView(button("Wpisz z telefonu") { PhoneActivity.open(this@SourcesActivity, "/account?id=$id"); finish() }, params(WRAP, WRAP, right = dp(8)))
-                        addView(button("Anuluj") { finish() }, params(WRAP, WRAP))
+                        addView(button("Anuluj") { app.unsaved.remove(id); finish() }, params(WRAP, WRAP))
                     }, params(MATCH, WRAP, top = dp(4)))
                     addView(status, params(MATCH, WRAP, top = dp(8)))
                 })
             }, params(dp(520), MATCH))
         })
-        if (id == 0L) url.requestFocus() else app.read {
+        fun fill(u: Unsaved) = u.draft.let { d ->
+            name.setText(d.name); tag.setText(d.tag); url.setText(d.url); user.setText(d.user); pass.setText(d.pass); agent.setText(d.agent)
+            status.text = "Konto nie zostało zapisane. ${u.reason}"
+        }
+        if (id == 0L) { app.unsaved[0]?.let(::fill); if (app.unsaved[0] == null) url.requestFocus() else save.requestFocus() } else app.read {
             val s = app.db.source(id)
             app.ui {
                 if (s == null) return@ui finish()
                 old = s
                 name.setText(s.name); tag.setText(app.settings.tag(s.id)); url.setText(s.url); user.setText(s.user); pass.setText(s.pass); agent.setText(s.userAgent)
+                app.unsaved[id]?.let(::fill)
                 name.requestFocus()
             }
         }
@@ -96,7 +102,7 @@ class SourcesActivity : Activity() {
     private fun submit() {
         val d = Draft(name.text.toString(), url.text.toString(), user.text.toString(), pass.text.toString(), agent.text.toString(), tag.text.toString())
         d.missing().let { if (it.isNotEmpty()) { status.text = it; return } }
-        status.text = "Sprawdzam…"
+        status.text = "Zapisuję…"
         save.isEnabled = false
         Accounts.save(app, old, d) { error -> if (error.isEmpty()) finish() else { status.text = error; save.isEnabled = true } }
     }

@@ -6,7 +6,7 @@ import pl.szybkatv.core.XtreamLogin
 
 /** Account data typed on the TV or on the phone; both places check it the same way. */
 class Draft(name: String, url: String, user: String, pass: String, agent: String, tag: String = "") {
-    val name = name.trim(); val url = url.trim(); val user = user.trim(); val pass = pass.trim(); val agent = agent.trim(); val tag = Tags.clean(tag)
+    val name = name.trim(); val url = url.filterNot(Char::isWhitespace); val user = user.trim(); val pass = pass.trim(); val agent = agent.trim(); val tag = Tags.clean(tag)
 
     /** What is missing; empty when it can be checked on the server. */
     fun missing() = when {
@@ -16,48 +16,52 @@ class Draft(name: String, url: String, user: String, pass: String, agent: String
     }
 }
 
-object Accounts {
-    /** Saves only when the server accepts the data. [done] on the main thread receives the reason for refusal or an empty text. */
-    fun save(app: App, was: Source?, d: Draft, done: (String) -> Unit) {
-        d.missing().let { if (it.isNotEmpty()) return done(it) }
-        if (was != null && was.url == d.url && was.user == d.user && was.pass == d.pass && was.userAgent == d.agent) {
-            // Changing only the name needs no question to the server and no reloading.
-            return app.write { app.db.updateSource(was.id, d.name.ifEmpty { was.name }, was.xtream, was.url, was.user, was.pass, was.userAgent); app.settings.setTag(was.id, d.tag); app.ui { app.changed(); done("") } }
-        }
-        // Not saved yet, so the error history would not know what to hide.
-        app.errors.hide(d.url, d.user, d.pass)
-        fun note(e: Exception) = app.errors.add(Errors.Area.ACCOUNT, "Serwer nie przyjął wpisanego konta", e, d.name.ifEmpty { was?.name.orEmpty() })
-        app.net {
-            var error = ""
-            var x: XtreamLogin? = null
-            if (d.user.isNotEmpty()) {
-                val candidate = XtreamLogin(XtreamLogin.baseOf(d.url), d.user, d.pass)
-                try { Importer.checkLogin(candidate, d.agent); x = candidate }
-                catch (e: Exception) { note(e); error = "Nie działa: ${e.message ?: "brak połączenia"}" }
-            } else {
-                // A playlist link often leads to an account, where the data is fuller and lighter.
-                x = XtreamLogin.fromM3uUrl(d.url)?.takeIf {
-                    try { Importer.checkLogin(it, d.agent); true } catch (e: Exception) { false }
-                }
-            }
-            val link = if (d.url.contains("://")) d.url else "http://${d.url}"
-            if (error.isEmpty() && x == null) try { Net.open(link, d.agent).close() }
-            catch (e: Exception) { note(e); error = "Nie działa: ${e.message ?: "brak połączenia"}" }
-            if (error.isNotEmpty()) return@net app.ui { done(error) }
+/** An account typed but not saved, with the reason. Only in memory: it survives closing the screen, but not the app. */
+class Unsaved(val draft: Draft, val reason: String)
 
-            app.write {
-                val base = x?.base ?: link
-                val id = if (was == null) app.db.addSource(d.name.ifEmpty { app.db.freeName() }, x != null, base, x?.user ?: "", x?.pass ?: "", d.agent)
-                else { app.db.updateSource(was.id, d.name.ifEmpty { was.name }, x != null, base, x?.user ?: "", x?.pass ?: "", d.agent); was.id }
-                app.settings.setTag(id, d.tag)
-                val s = app.db.source(id)
-                app.ui {
-                    app.accounts.remove(id)
-                    if (s != null) app.refresh(s)
-                    app.changed()
-                    done("")
-                }
+object Accounts {
+    /**
+     * Saves at once, also without Surfshark or when the server is silent; the check and the download come after that, only through the VPN.
+     * A list already loaded, history and hidden categories stay until a new list arrives. [told] on the main thread receives the reason for refusal or an empty text.
+     */
+    fun save(app: App, was: Source?, d: Draft, told: (String) -> Unit) {
+        val key = was?.id ?: 0L
+        fun refuse(why: String) { app.unsaved[key] = Unsaved(d, why); told("Konto nie zostało zapisane. $why") }
+        d.missing().let { if (it.isNotEmpty()) return refuse(it) }
+        // Changing only the name needs no question to the server and no reloading.
+        val same = was != null && was.url == d.url && was.user == d.user && was.pass == d.pass && was.userAgent == d.agent
+        // A playlist link often leads to an account, where the data is fuller and lighter.
+        val x = if (d.user.isNotEmpty()) XtreamLogin(XtreamLogin.baseOf(d.url), d.user, d.pass) else XtreamLogin.fromM3uUrl(d.url)
+        val link = if (d.url.contains("://")) d.url else "http://${d.url}"
+        val url = if (same) was!!.url else x?.base ?: link
+        val user = if (same) was!!.user else x?.user.orEmpty()
+        val pass = if (same) was!!.pass else x?.pass.orEmpty()
+        val xtream = if (same) was!!.xtream else x != null
+        app.errors.hide(d.url, d.user, d.pass, user, pass)
+        app.write {
+            app.db.sources().firstOrNull { it.id != was?.id && it.url == url && it.user == user }?.let { twin -> return@write app.ui { refuse("Takie konto już jest: ${twin.name}.") } }
+            val id = if (was == null) app.db.addSource(d.name.ifEmpty { app.db.freeName() }, xtream, url, user, pass, d.agent)
+            else { app.db.updateSource(was.id, d.name.ifEmpty { was.name }, xtream, url, user, pass, d.agent); was.id }
+            app.settings.setTag(id, d.tag)
+            val s = app.db.source(id)
+            app.ui {
+                app.unsaved.remove(key)
+                if (!same) app.accounts.remove(id)
+                app.changed()
+                told("")
+                if (!same && s != null) if (d.user.isEmpty() && x != null) app.net { val k = kind(app, s, link); app.ui { app.refresh(k) } } else app.refresh(s)
+                if (!same) app.checkHealth()
             }
         }
+    }
+
+    /** Some servers give only the playlist behind the link and know nothing about accounts. */
+    private fun kind(app: App, s: Source, link: String): Source {
+        try { Importer.checkLogin(s.login, s.userAgent); return s } catch (e: Vpn.Blocked) { return s } catch (e: Exception) { }
+        try { Net.open(link, s.userAgent).close() } catch (e: Exception) { return s }
+        val now = app.db.source(s.id)
+        if (now == null || now.url != s.url || now.user != s.user || now.pass != s.pass) return now ?: s
+        app.db.updateSource(s.id, now.name, false, link, "", "", now.userAgent)
+        return app.db.source(s.id) ?: s
     }
 }
