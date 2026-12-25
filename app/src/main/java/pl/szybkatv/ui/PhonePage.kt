@@ -225,19 +225,21 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
 
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
-        private const val CSS = """*{box-sizing:border-box}body{margin:0;background:#0e1116;color:#f2f5fa;font:16px system-ui,sans-serif}
+        private const val CSS = """*{box-sizing:border-box}html{scroll-padding-top:70px}body{margin:0;background:#0e1116;color:#f2f5fa;font:16px system-ui,sans-serif}
 nav,.tabs{display:flex;gap:6px;overflow-x:auto;padding:10px 12px}nav{position:sticky;top:0;background:#0e1116;z-index:1}
 nav a,.tabs a{white-space:nowrap;padding:10px 14px;border-radius:8px;background:#222936;color:#f2f5fa;text-decoration:none}a.on{background:#35507c}.tabs{padding:0 0 10px}
 main{max-width:640px;margin:auto;padding:4px 12px 60px}h1{font-size:21px}h2{font-size:12px;text-transform:uppercase;color:#9aa6b8;margin:22px 4px 6px}
 form{margin:0}.row,.info{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 14px}.info{min-height:36px;padding:4px 14px}
 .row{background:#222936;border:0;border-radius:8px;margin:0 0 6px;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
-span{flex:1;overflow-wrap:anywhere}em{font-style:normal;color:#b4becd;text-align:right;overflow-wrap:anywhere}.note{color:#9aa6b8;font-size:14px;padding:0 14px}
+[hidden]{display:none!important}.row>span,.info>span{flex:1 1 45%;min-width:0;overflow-wrap:break-word}.row>em,.info>em{flex:0 1 auto;max-width:55%;overflow-wrap:break-word}em{font-style:normal;color:#b4becd;text-align:right}
+.row>select{flex:0 1 auto;min-width:0;max-width:55%;text-overflow:ellipsis}summary::after{content:"\25BE";color:#b4becd}[open]>summary::after{content:"\25B4"}a.row::after{content:"\203A";color:#b4becd}summary{list-style:none}summary::-webkit-details-marker{display:none}.note{color:#9aa6b8;font-size:14px;padding:0 14px}
 .card{background:#171c24;border-radius:8px;padding:10px;margin:0 0 8px;display:block}.card label{display:block;color:#b4becd;margin-bottom:10px}.off span{color:#7d8798}
-input:not([type=checkbox]),select{background:#0e1116;color:#f2f5fa;border:1px solid #4a5568;border-radius:8px;padding:12px;font:inherit;max-width:100%}.card label input,#q{width:100%;margin-top:4px}#q{display:block;max-width:616px;margin:0 auto 8px}
+input:not([type=checkbox]),select{background:#0e1116;color:#f2f5fa;border:1px solid #4a5568;border-radius:8px;padding:12px;font:inherit;max-width:100%}.card label input{width:100%;margin-top:4px}#q{display:block;width:calc(100% - 24px);max-width:616px;margin:4px auto 8px}
 input[type=number]{width:74px;padding:9px}button:not(.row){background:#35507c;color:#fff;border:0;border-radius:8px;padding:12px 16px;font:inherit;min-width:46px}
 .buttons{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.line .buttons{margin:6px 0 0}.switch{appearance:none;width:50px;height:28px;border-radius:14px;background:#4a5568;position:relative;margin:0;flex:none}
 .switch:checked{background:#6aa6ff}.switch::after{content:"";position:absolute;width:22px;height:22px;border-radius:11px;background:#fff;top:3px;left:3px}.switch:checked::after{left:25px}
-#n{min-height:20px;color:#6aa6ff;margin:6px 4px}#n.wait{background:#3a2f14;color:#ffd479;padding:12px;border-radius:8px}:focus-visible{outline:2px solid #f2f5fa;outline-offset:2px}"""
+#n{min-height:20px;color:#6aa6ff;margin:6px 4px}#n.wait{background:#3a2f14;color:#ffd479;padding:12px;border-radius:8px}:focus-visible{outline:2px solid #f2f5fa;outline-offset:2px}
+@media(min-width:900px){nav{flex-wrap:wrap;justify-content:center;overflow:visible}}"""
 
         private const val JS = """'use strict';
 let busy=0;
