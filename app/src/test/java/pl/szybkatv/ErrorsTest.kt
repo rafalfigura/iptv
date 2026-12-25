@@ -144,6 +144,12 @@ class ErrorsTest {
         } } catch (e: IOException) { } }
         return s to { n }
     }
+    /** Closes the server and waits until it really is: a thread still inside accept() takes one more connection after close(). */
+    private fun gone(s: ServerSocket) {
+        val port = s.localPort; s.close()
+        for (n in 1..100) try { java.net.Socket("127.0.0.1", port).close(); Thread.sleep(20) } catch (e: IOException) { return }
+        fail("serwer dalej przyjmuje połączenia")
+    }
     private val good = """{"info":{"name":"Bunt"},"episodes":{"1":[{"id":"11","episode_num":1,"title":"Raz","container_extension":"mkv"},{"id":"12","episode_num":2,"title":"Dwa","container_extension":"mkv"}]}}"""
     private fun direct() { Net.guard = {}; val c = okhttp3.OkHttpClient(); Net.client = { c } }
     private fun series(source: Long) = Item(1, source, pl.szybkatv.core.Kind.SERIES, "Bunt", "", 0, 0, 0f, "", "7", "", "$source:2:7", "", "", false, 0, 0, 0, false, "", emptyList(), 0)
@@ -157,7 +163,7 @@ class ErrorsTest {
         val saved = Play.fetch(app, series(id)); assertEquals("zapisana lista", 2, saved.details!!.episodes.size); assertTrue(saved.why, saved.why.startsWith("Serwer konta „Moje konto” odpowiedział kodem 503.") && "zapisaną wcześniej" in saved.why)
         app.episodes.clear(); val n = asked()
         val none = Play.fetch(app, series(id)); assertNull(none.details); assertEquals("Serwer konta „Moje konto” odmówił dostępu (kod 403).", none.why); assertEquals("odmowa nie jest ponawiana", n + 1, asked())
-        s.close()
+        gone(s)
         val dead = Play.fetch(app, series(id)); assertEquals("Serwer konta „Moje konto” nie odpowiada.", dead.why)
         val l = app.errors.list(Errors.Area.EPISODES); assertEquals("Bunt", l[0].title); assertTrue(l[0].detail, "etap: łączenie" in l[0].detail && "próba: 2" in l[0].detail); assertTrue(l.any { "HTTP 503" in it.detail })
         assertFalse("127.0.0.1" in Errors.text(l))
