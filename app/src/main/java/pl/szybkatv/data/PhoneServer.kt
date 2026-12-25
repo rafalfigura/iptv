@@ -58,7 +58,7 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
 
     private val random = SecureRandom()
     private val socket = ServerSocket()
-    private val open = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
+    private val open = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Socket, Boolean>())
     private val pool = ThreadPoolExecutor(0, 8, 5, TimeUnit.SECONDS, SynchronousQueue())
     private var session = ""
     private var token = ""

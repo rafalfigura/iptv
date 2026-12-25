@@ -267,7 +267,7 @@ class App : Application() {
     private var idleSince = -IDLE
     private val resume = Runnable { if (vpn.connected && !playing) refreshStale() }
     /** Playlists whose refresh was interrupted by playback. */
-    private val interrupted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+    private val interrupted = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Long, Boolean>())
 
     /** [by] is the player; an old one that closes after a new one has opened can no longer turn anything on. */
     fun setPlaying(by: Any, on: Boolean) {

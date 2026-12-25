@@ -41,7 +41,7 @@ class Errors(private val app: App) {
     private val line = Executors.newSingleThreadExecutor { r -> Thread(r, "errors").apply { priority = Thread.MIN_PRIORITY } }
     private val crash = File(app.filesDir, "awaria.txt")
     /** Only grows, so that also data typed a moment ago or an account already deleted stays hidden. */
-    private val secrets = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val secrets = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     /** Whether the secrets are known already; before that the text of an exception is not stored at all. */
     @Volatile private var ready = false
     @Volatile var version = 0
