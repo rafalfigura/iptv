@@ -108,6 +108,7 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
             // Only the text has changed, e.g. "Pauza" to "Odtwórz": focus stays in place.
             var n = 0
             for (i in 0 until buttons.childCount) (buttons.getChildAt(i) as? Button)?.let { b -> val (t, f) = all[n++]; b.text = t; b.setOnClickListener { f() } }
+            fit(all.map { it.first })
             return
         }
         buttons.removeAllViews()
@@ -119,6 +120,7 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
         left.forEachIndexed { i, p -> add(p, i == start) }
         buttons.addView(View(context), params(0, 1, 1f))
         right.forEach { add(it, false) }
+        fit(all.map { it.first })
         // The row wraps around: left from the first button are Subtitles and Audio, without going through all of them.
         val ends = (0 until buttons.childCount).map(buttons::getChildAt).filterIsInstance<Button>()
         if (ends.size > 1) {
@@ -127,6 +129,25 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
             ends.last().nextFocusRightId = ends.first().id
         }
         if (at >= 0) buttons.getChildAt(at.coerceAtMost(buttons.childCount - 1))?.requestFocus()
+    }
+
+    /** With long names of tracks and versions the buttons first get narrower, then the favourites are left with one word, and in the end with the star alone. */
+    private fun fit(names: List<String>) {
+        val all = (0 until buttons.childCount).map(buttons::getChildAt).filterIsInstance<Button>()
+        val room = resources.displayMetrics.widthPixels - dp(60)
+        for (step in 0..2) {
+            var sum = 0
+            all.forEachIndexed { i, b ->
+                val star = names[i].take(1).takeIf { it == "★" || it == "☆" }
+                b.text = if (star == null || step == 0) names[i] else if (step == 1) "$star Ulubione" else star
+                b.contentDescription = if (star == null) null else names[i].drop(2)
+                val side = dp(if (step == 0) 14 else 8)
+                b.setPadding(side, 0, side, 0)
+                b.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+                sum += b.measuredWidth + (if (i > 0) dp(6) else 0)
+            }
+            if (sum <= room) return
+        }
     }
 
     private fun accent() = android.graphics.drawable.StateListDrawable().apply {

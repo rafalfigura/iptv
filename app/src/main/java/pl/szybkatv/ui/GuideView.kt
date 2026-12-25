@@ -152,11 +152,11 @@ class GuideView(activity: Activity, private val picked: (Item?, Slot?) -> Unit, 
         return super.onKeyDown(keyCode, event)
     }
 
-    /** Held OK: category selection without climbing to the very top of the list. */
-    var hold: () -> Unit = {}
+    /** Held OK: the menu of the channel; without a channel both are null. */
+    var hold: (Item?, Slot?) -> Unit = { _, _ -> }
 
     private var held = false
-    private val holding = Runnable { held = true; hold() }
+    private val holding = Runnable { held = true; hold(line(row)?.item, slot()) }
 
     override fun onDetachedFromWindow() { removeCallbacks(holding); super.onDetachedFromWindow() }
 

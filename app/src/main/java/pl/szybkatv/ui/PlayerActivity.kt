@@ -218,19 +218,23 @@ class PlayerActivity : Activity() {
             val own = item?.show ?: item?.item
             val from = own?.let { app.db.source(it.source) }?.takeIf { it.xtream }
             val all = if (own == null) emptyList() else app.db.versions(own.id).let { if (it.size < 2) emptyList() else app.db.itemsInOrder(it.asList()) }
+            // For an episode it is its series; fresh from the database, because the queue remembers the moment of the choice.
+            val liked = own != null && (app.db.item(own.id) ?: own).fav
             app.ui {
                 if (r != request || player == null) return@ui
                 versions = all
                 if (own != null) tried += own.id
                 if (item == null) return@ui finish()
                 current = item
+                favourite = liked
                 account = from
                 loaded = false
                 marked = false
                 wanted = ""
                 watched = 0; playingFrom = 0; counted = item.parentKey.isEmpty() && !PlayQueue.isLive
-                if (at >= 0) { PlayQueue.ask = false; return@ui begin(item, at) }
-                val resume = Seek.canResume(pos, dur)
+                if (at >= 0) { PlayQueue.ask = false; PlayQueue.restart = false; return@ui begin(item, at) }
+                val resume = Seek.canResume(pos, dur) && !PlayQueue.restart
+                PlayQueue.restart = false
                 if (resume && PlayQueue.ask && app.settings.askResume) return@ui askResume(item, pos, dur, played)
                 PlayQueue.ask = false
                 begin(item, if (resume) pos else 0L)
@@ -585,11 +589,12 @@ class PlayerActivity : Activity() {
         ui.title.text = item.title
         ui.data.text = listOf(if (part != null) "Odcinek ${part.number} z $count" else item.item?.year?.takeIf { it > 0 }?.toString().orEmpty(), part?.title.orEmpty(), quality, if (a >= 0) sound else "")
             .filter { it.isNotEmpty() }.joinToString("  ·  ")
-        if (PlayQueue.isLive) ui.buttons(listOf(
-            "Poprzedni kanał" to ::previousChannel, "Program dnia" to ::dayPanel, "Program TV" to ::allGuide, (if (favourite) "★ W ulubionych" else "Do ulubionych") to ::toggleFavourite), right, 0)
+        val star: Pair<String, () -> Unit>? = if (item.show == null && item.item == null) null else (if (favourite) "★ W ulubionych" else "☆ Do ulubionych") to ::toggleFavourite
+        if (PlayQueue.isLive) ui.buttons(listOfNotNull(
+            "Poprzedni kanał" to ::previousChannel, "Program dnia" to ::dayPanel, "Program TV" to ::allGuide, star), right, 0)
         else ui.buttons(listOfNotNull<Pair<String, () -> Unit>>(
             "−10 s" to { jump(-10_000) }, (if (p.playWhenReady) "Pauza" else "Odtwórz") to { togglePause() }, "+30 s" to { jump(30_000) },
-            "Od początku" to { p.seekTo(0); startAt = 0; touch() }, if (hasNext) "Następny odcinek" to { choose(PlayQueue.index + 1) } else null), right, 1)
+            "Od początku" to { p.seekTo(0); startAt = 0; touch() }, if (hasNext) "Następny odcinek" to { choose(PlayQueue.index + 1) } else null, star), right, 1)
     }
 
     private val hide = Runnable { if (!ui.panelOpen && !ui.asking && (PlayQueue.isLive || player?.playWhenReady == true)) ui.show(PlayerUi.Mode.HIDDEN) }
@@ -627,8 +632,6 @@ class PlayerActivity : Activity() {
         if (!PlayQueue.isLive) return peek()
         ui.channel.text = "${PlayQueue.index + 1}   ${item.title}"
         day = emptyList(); note = ""
-        favourite = item.item?.fav == true
-        controls()
         peek()
         val row = item.item ?: return
         handler.removeCallbacksAndMessages(GUIDE)
@@ -686,7 +689,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun toggleFavourite() {
-        val i = current?.item ?: return
+        val i = current?.let { it.show ?: it.item } ?: return
         favourite = !favourite
         val on = favourite
         app.write { app.db.setFavourite(i.key, on); app.ui { app.changed(); Play.said(app, on) } }
@@ -711,7 +714,7 @@ class PlayerActivity : Activity() {
     private val hasNext get() = !PlayQueue.isLive && PlayQueue.index + 1 < PlayQueue.size
 
     /** The viewer chose the episode, so the pause from the previous one no longer applies to it. */
-    private fun choose(i: Int) { paused = false; PlayQueue.ask = true; go(i) }
+    private fun choose(i: Int) { paused = false; PlayQueue.ask = true; PlayQueue.restart = false; go(i) }
 
     private fun episodes(season: Int) {
         val all = (0 until PlayQueue.size).mapNotNull { i -> PlayQueue.peek(i)?.let { i to it } }.filter { it.second.part != null }

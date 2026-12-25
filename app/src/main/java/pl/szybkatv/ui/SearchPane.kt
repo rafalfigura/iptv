@@ -44,13 +44,13 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
 
     private val side = context.dp(270)
     val list = HitGrid(activity, resources.displayMetrics.widthPixels - context.dp(26 + 30 + 12) - side, { Play.click(activity, it, liveIds()) },
-        { i -> Play.menu(activity, i) { new -> if (new != null) replace(new); changed() } }, { Play.airing(activity, it) }) { previewSoon(it) }
+        { i -> Play.menu(activity, i, liveIds(), changed = ::updated) }, { Play.airing(activity, it) }, { Play.airing(activity, it, ask = true) }) { previewSoon(it) }
     private val empty = context.label("", 15f, DIM, lines = 3)
     private val cover = Cover(app, context, context.dp(84), context.dp(122))
     private val title = context.label(size = 17f, lines = 2, bold = true)
     private val meta = context.label(size = 12f, color = DIM, lines = 4)
     private val plot = context.label(size = 12f, color = 0xFFD3DAE5.toInt(), lines = 7)
-    private val buttons = context.row()
+    private val buttons = Flow(context)
     private val cast = context.row()
     private val castTitle = context.label("Obsada", 12f, DIM)
     private val panel: View
@@ -94,6 +94,13 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
 
     private fun liveIds() = hits.mapNotNull { items[it.id] }.filter { it.kind == Kind.LIVE }.map { it.id }
 
+    /** After a menu or a panel button: the item in its new state, or null when its category has just been hidden. */
+    private fun updated(new: Item?) {
+        if (new != null) replace(new) else last?.let { (text, q) -> search(text, q, 0) }
+        changed()
+    }
+    private var last: Pair<String, Query>? = null
+
     fun cancel() { request++; handler.removeCallbacksAndMessages(null) }
 
     /** First results from our own database; the internet adds its own later and delays nothing. */
@@ -104,6 +111,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         // A person from a button: their films and series together, whatever is selected on the bar. Typed text stays within the selected type.
         val qs = if (who == null) listOf(q) else listOf(q.with(Kind.MOVIE), q.with(Kind.SERIES))
         val n = ++request
+        last = text to q
         type = if (who == null) q.kind else Query.ANY
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({
@@ -223,7 +231,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private fun note(i: Item) = if (Seek.canResume(i.pos, i.dur)) "Wznów ${Seek.time(i.pos)}" else why(i.id).ifEmpty { if (i.kind == Kind.LIVE) "Brak programu" else "" }
     private fun why(id: Long) = hits.firstOrNull { it.id == id }?.why.orEmpty()
 
-    private fun replace(i: Item) { items = items + (i.id to i); fill(true); if (shown?.id == i.id) preview(i, null) }
+    private fun replace(i: Item) { items = items + (i.id to i); fill(true); if (shown?.id == i.id) preview(i, info) }
 
     // --- preview ---
 
@@ -235,20 +243,37 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         }, PREVIEW, SystemClock.uptimeMillis() + 250)
     }
 
-    private fun add(text: String, act: () -> Unit) = buttons.addView(context.button(text, act).apply { textSize = 12f; setPadding(dp(12), dp(9), dp(12), dp(9)); }, params(WRAP, WRAP, right = dp(6)))
+    private fun add(text: String, act: () -> Unit) = buttons.addView(context.button(text, act).apply { textSize = 12f; setPadding(dp(11), dp(8), dp(11), dp(8)) })
+    private fun add(p: Pair<String, () -> Unit>) = add(p.first, p.second)
+
+    /** New buttons in place of the old ones; the selection stays on the same one, also when its name has changed. */
+    private fun refill(fill: () -> Unit) {
+        val at = buttons.focusedChild?.let(buttons::indexOfChild) ?: -1
+        // Otherwise the focus would escape to the bar at the top for a moment.
+        if (at >= 0) { buttons.isFocusable = true; buttons.descendantFocusability = FOCUS_BEFORE_DESCENDANTS; buttons.requestFocus() }
+        buttons.removeAllViews()
+        fill()
+        if (at >= 0) { buttons.descendantFocusability = FOCUS_AFTER_DESCENDANTS; buttons.getChildAt(at.coerceAtMost(buttons.childCount - 1))?.requestFocus(); buttons.isFocusable = false }
+    }
 
     /** A broadcast: when and where, the description, and all the other hours and channels. */
     private fun preview(a: Airing) {
-        shown = null; shownAir = a
+        shown = null; shownAir = a; info = null
         val now = System.currentTimeMillis()
         val s = a.next(now) ?: a.showings.last()
         cover.bind(a)
         title.text = a.title
         meta.text = listOf(Play.kindOf(a), if (a.year > 0) "${a.year}" else "", s.channel, Airings.time(s, now)).filter { it.isNotEmpty() }.joinToString("  ·  ")
         castTitle.visible(false); cast.removeAllViews()
-        buttons.removeAllViews()
-        add(if (s.on(now)) "Oglądaj" else "Włącz kanał") { Play.channel(activity, s) }
-        add("Program TV") { GuideActivity.open(activity, s.item, s.start) }
+        refill {
+            add(if (s.on(now)) "Oglądaj" else Play.TUNE) { Play.channel(activity, s) }
+            add(Play.GUIDE) { GuideActivity.open(activity, s.item, s.start) }
+        }
+        app.search {
+            if (shownAir !== a) return@search
+            val have = Play.owned(app, a) ?: return@search
+            app.ui { if (shownAir === a) add(Play.FROM_LIST) { Play.click(activity, have) } }
+        }
         val rest = Play.others(a, s, now)
         plot.text = rest
         app.read {
@@ -257,22 +282,21 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         }
     }
 
+    /** The description of [shown], once it is known. */
+    private var info: Info? = null
+
     private fun preview(i: Item, given: Info?) {
-        shown = i; shownAir = null
+        shown = i; shownAir = null; info = given
         cover.bind(i)
         title.text = i.name
         fill(i, given)
-        buttons.removeAllViews()
-        when (i.kind) {
-            Kind.LIVE -> { add("Oglądaj") { Play.click(activity, i, liveIds()) }; add("Program TV") { Play.schedule(activity, i) } }
-            Kind.MOVIE -> add(if (Seek.canResume(i.pos, i.dur)) "Wznów / od początku" else "Odtwórz") { Play.click(activity, i) }
-            else -> {
-                add("Odtwórz") { Play.click(activity, i) }
-                add("Odcinki") { activity.startActivity(android.content.Intent(activity, DetailActivity::class.java).putExtra("id", i.id)) }
-            }
-        }
-        if (i.kind != Kind.SERIES) add(if (i.fav) "★ Ulubione" else "Do ulubionych") {
-            app.write { app.db.setFavourite(i.key, !i.fav); val new = app.db.item(i.id); app.ui { Play.said(app, !i.fav); if (new != null) replace(new); changed() } }
+        // The same things under the same names as in the menu of a held OK.
+        refill {
+            add(Play.startName(i)) { Play.click(activity, i, liveIds()) }
+            if (i.kind == Kind.LIVE) { add(Play.GUIDE) { GuideActivity.open(activity, i.id) }; add(Play.DAY) { Play.schedule(activity, i, liveIds()) } }
+            else add(Play.detailsName(i)) { Play.openDetails(activity, i) }
+            add(Play.favourite(app, i, ::updated))
+            if (i.kind != Kind.LIVE) add(Play.later(app, i, ::updated))
         }
         if (i.kind == Kind.LIVE) app.read {
             val day = app.guide.day(i.key, 7)
@@ -280,7 +304,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         } else if (given == null) app.net {
             if (shown !== i) return@net
             val info = app.infos.load(i)
-            app.ui { if (shown === i && info != null) fill(i, info) }
+            app.ui { if (shown === i && info != null) { this.info = info; fill(i, info) } }
         }
     }
 

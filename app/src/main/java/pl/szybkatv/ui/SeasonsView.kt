@@ -15,7 +15,7 @@ import pl.szybkatv.data.Item
 
 /** Seasons one below another and episodes horizontally. Left from the first episode is the last one, as in the rows on the home screen. */
 @SuppressLint("ViewConstructor")
-class SeasonsView(activity: Activity, private val play: (Episode) -> Unit) : RecyclerView(activity) {
+class SeasonsView(activity: Activity, private val play: (Episode) -> Unit, private val hold: (Episode) -> Unit) : RecyclerView(activity) {
     private val app = activity.app
     private val width = (resources.displayMetrics.widthPixels - context.dp(52)) / LOOK.columns
     private val tilePool = RecycledViewPool().apply { setMaxRecycledViews(0, 24) }
@@ -94,6 +94,7 @@ class SeasonsView(activity: Activity, private val play: (Episode) -> Unit) : Rec
             override fun onCreateViewHolder(parent: ViewGroup, type: Int): ViewHolder {
                 val t = Tile(app, context, LOOK, width, icon = false).apply { layoutParams = LayoutParams(this@SeasonsView.width, MATCH) }
                 t.setOnClickListener { (t.tag as? Episode)?.let(play) }
+                t.setOnLongClickListener { (t.tag as? Episode)?.let(hold); true }
                 return object : ViewHolder(t) {}
             }
             override fun onBindViewHolder(h: ViewHolder, position: Int) {

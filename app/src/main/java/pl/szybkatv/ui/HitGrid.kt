@@ -17,7 +17,7 @@ import pl.szybkatv.data.Programme
 /** Search results: the same tiles as on the home screen, in groups by type with a count in the header. */
 @SuppressLint("ViewConstructor")
 class HitGrid(activity: Activity, private val room: Int, private val pick: (Item) -> Unit, private val hold: (Item) -> Unit,
-    private val pickAir: (Airing) -> Unit, private val selected: (Long) -> Unit) : RecyclerView(activity) {
+    private val pickAir: (Airing) -> Unit, private val holdAir: (Airing) -> Unit, private val selected: (Long) -> Unit) : RecyclerView(activity) {
     private val app = activity.app
     private var cells = emptyList<Cell>()
     private var nav = GridNav(emptyList())
@@ -103,7 +103,7 @@ class HitGrid(activity: Activity, private val room: Int, private val pick: (Item
             val h = object : ViewHolder(t) {}
             fun cell() = cells.getOrNull(h.bindingAdapterPosition)
             t.setOnClickListener { cell()?.run { item?.let(pick); air?.let(pickAir) } }
-            t.setOnLongClickListener { cell()?.run { item?.let(hold); air?.let(pickAir) }; true }
+            t.setOnLongClickListener { cell()?.run { item?.let(hold); air?.let(holdAir) }; true }
             return h
         }
         override fun onBindViewHolder(h: ViewHolder, position: Int) {

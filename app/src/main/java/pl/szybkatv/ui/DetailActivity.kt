@@ -1,6 +1,7 @@
 package pl.szybkatv.ui
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -37,10 +38,11 @@ class DetailActivity : Activity() {
         title = label(size = 26f, lines = 2, bold = true)
         meta = label(size = 15f, color = DIM, lines = 3)
         plot = label(size = 15f, color = 0xFFD3DAE5.toInt(), lines = 7)
+        plot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> plot.post(::showMore) }
         message = label("Wczytuję…", 16f, DIM, lines = 3)
         buttons = row()
         cast = row()
-        seasons = SeasonsView(this, ::playEpisode).apply { above = { buttons.focusedChild ?: buttons.getChildAt(0) }; visible(false) }
+        seasons = SeasonsView(this, ::playEpisode, ::episodeMenu).apply { above = { buttons.focusedChild ?: firstButton() }; visible(false) }
         head = row().apply {
             gravity = android.view.Gravity.TOP
             setPadding(dp(36), dp(28), dp(36), 0)
@@ -103,6 +105,11 @@ class DetailActivity : Activity() {
         if (i.kind == Kind.MOVIE) {
             add(if (Seek.canResume(i.pos, i.dur)) "▶ Odtwórz (przerwane na ${Seek.time(i.pos)})" else "▶ Odtwórz") { playMovie(i) }
         }
+        else {
+            add("▶ Odtwórz") { details?.episodes?.let(Play::next)?.let(::playEpisode) }
+            buttons.getChildAt(0).tag = PLAY
+            showPlay()
+        }
         add(if (i.fav) "★ W ulubionych" else "☆ Do ulubionych") {
             app.write {
                 app.db.setFavourite(i.key, !i.fav)
@@ -117,7 +124,30 @@ class DetailActivity : Activity() {
                 app.ui { app.changed(); Play.saidWatch(app, !i.watch); if (new != null) show(new) }
             }
         }
-        if (i.kind == Kind.MOVIE || focused >= 0) buttons.getChildAt(focused.coerceIn(0, buttons.childCount - 1)).requestFocus()
+        add("Opis") { AlertDialog.Builder(this).setTitle(i.name).setMessage(plot.text).show() }
+        buttons.getChildAt(buttons.childCount - 1).tag = MORE
+        showMore()
+        if (i.kind == Kind.MOVIE || focused >= 0) (buttons.getChildAt(focused)?.takeIf { it.isEnabled && it.visibility == android.view.View.VISIBLE } ?: firstButton())?.requestFocus()
+    }
+
+    private fun firstButton() = (0 until buttons.childCount).map(buttons::getChildAt).firstOrNull { it.isEnabled && it.visibility == android.view.View.VISIBLE }
+
+    /** The series button: it waits for the episodes and says which one was interrupted. */
+    private fun showPlay() {
+        val b = buttons.findViewWithTag<TextView>(PLAY) ?: return
+        val e = details?.episodes?.let(Play::next)
+        b.text = if (e != null && Seek.canResume(e.pos, e.dur)) "▶ Wznów S${e.season} O${e.number}" else "▶ Odtwórz"
+        b.isEnabled = e != null
+        b.alpha = if (e != null) 1f else 0.45f
+    }
+
+    /** "Opis" is there only when the text does not fit. */
+    private fun showMore() {
+        val b = buttons.findViewWithTag<TextView>(MORE) ?: return
+        val l = plot.layout
+        val cut = plot.visibility == android.view.View.VISIBLE && l != null && l.lineCount > 0 && (l.lineCount > plot.maxLines || l.getEllipsisCount(l.lineCount - 1) > 0)
+        if (!cut && b.isFocused) firstButton()?.requestFocus()
+        b.visible(cut)
     }
 
     private fun about(i: Item) = listOf(app.tag(i), Tile.meta(i)).filter { it.isNotEmpty() }.joinToString("  ·  ")
@@ -145,7 +175,7 @@ class DetailActivity : Activity() {
             }
             message.visible(message.text.isNotEmpty())
             if (result == null) { if (i.kind == Kind.SERIES && details == null) retry(i); return@ui }
-            for (n in 0 until buttons.childCount) buttons.getChildAt(n)?.takeIf { it.tag == RETRY }?.let { b -> val had = b.isFocused; buttons.removeView(b); if (had) buttons.getChildAt(0)?.requestFocus() }
+            for (n in 0 until buttons.childCount) buttons.getChildAt(n)?.takeIf { it.tag == RETRY }?.let { b -> val had = b.isFocused; buttons.removeView(b); if (had) firstButton()?.requestFocus() }
             from = got.show
             details = result
             cast.removeAllViews()
@@ -167,6 +197,7 @@ class DetailActivity : Activity() {
         seasons.series = item
         seasons.show(all, if (opened) null else Play.next(all))
         opened = true
+        showPlay()
     }
 
     private fun playMovie(i: Item) = app.read {
@@ -174,12 +205,21 @@ class DetailActivity : Activity() {
         app.ui { PlayQueue.vod(listOf(p), 0, ask = true); Play.open(this) }
     }
 
-    private fun playEpisode(chosen: Episode) {
+    /** Held OK on an episode. The menu has already asked, so nothing asks again. */
+    private fun episodeMenu(e: Episode) {
+        val options = arrayListOf<Pair<String, () -> Unit>>()
+        if (Seek.canResume(e.pos, e.dur)) { options += "Wznów" to { playEpisode(e, ask = false) }; options += "Od początku" to { playEpisode(e, ask = false, restart = true) } }
+        else options += "Odtwórz" to { playEpisode(e) }
+        AlertDialog.Builder(this).setTitle(SeasonsView.asItem(e, item, 0, 0).name).setItems(options.map { it.first }.toTypedArray()) { _, n -> options[n].second() }.show().ignoreHeldOk()
+    }
+
+    private fun playEpisode(chosen: Episode) = playEpisode(chosen, ask = true)
+    private fun playEpisode(chosen: Episode, ask: Boolean, restart: Boolean = false) {
         val show = from ?: item ?: return
         val all = details?.episodes ?: return
-        PlayQueue.vod(Play.queue(show, all), all.indexOf(chosen).coerceAtLeast(0), ask = true)
+        PlayQueue.vod(Play.queue(show, all), all.indexOf(chosen).coerceAtLeast(0), ask = ask, restart = restart)
         Play.open(this)
     }
 
-    private companion object { const val RETRY = "retry" }
+    private companion object { const val RETRY = "retry"; const val PLAY = "play"; const val MORE = "more" }
 }

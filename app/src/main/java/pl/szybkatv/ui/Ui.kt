@@ -90,6 +90,32 @@ fun Context.column(vararg views: View) = LinearLayout(this).apply {
     views.forEach { addView(it) }
 }
 
+/** Buttons one after another; those that do not fit go to the next line. */
+class Flow(context: Context) : ViewGroup(context) {
+    private val gap = context.dp(6)
+
+    /** Goes through the places of all buttons and returns the height. */
+    private fun place(room: Int, put: (View, Int, Int) -> Unit): Int {
+        var x = 0; var y = 0; var line = 0
+        for (n in 0 until childCount) {
+            val v = getChildAt(n)
+            if (v.visibility == GONE) continue
+            if (x > 0 && x + v.measuredWidth > room) { x = 0; y += line + gap; line = 0 }
+            put(v, x, y)
+            x += v.measuredWidth + gap; line = maxOf(line, v.measuredHeight)
+        }
+        return y + line
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        val room = MeasureSpec.getSize(w)
+        for (n in 0 until childCount) getChildAt(n).measure(MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
+        setMeasuredDimension(room, resolveSize(place(room) { _, _, _ -> }, h))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { place(r - l) { v, x, y -> v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight) } }
+}
+
 /** A small pin after the text of a pinned row. */
 fun TextView.pin(on: Boolean) {
     val icon = if (on) context.getDrawable(pl.szybkatv.R.drawable.ic_pin)!!.mutate().apply { setTint(DIM); setBounds(0, 0, context.dp(13), context.dp(13)) } else null

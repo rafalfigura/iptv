@@ -22,6 +22,7 @@ class GridActivity : Activity() {
         category = intent.getLongExtra("category", Query.ALL)
         val look = when { category == Query.RECENT || category == Query.FAVOURITES || category == Query.WATCH -> Look.RECENT; kind == Kind.LIVE -> Look.CHANNEL; else -> Look.POSTER }
         val lives = { tiles.ids.asList().filter { id -> tiles.known(id)?.kind == Kind.LIVE } }
+        fun queue(i: pl.szybkatv.data.Item) = if (kind == Kind.LIVE) tiles.ids.asList() else if (i.kind == Kind.LIVE) lives() else listOf(i.id)
         val width = (resources.displayMetrics.widthPixels - dp(52)) / look.columns
         tiles = TileAdapter(app, look, width)
         grid = StableGrid(this).apply {
@@ -31,8 +32,8 @@ class GridActivity : Activity() {
             setPadding(dp(26), dp(4), dp(26), dp(20))
             clipToPadding = false
             selector = android.graphics.drawable.ColorDrawable(0) // the tile draws the frame
-            setOnItemClickListener { _, _, pos, _ -> tiles.at(pos)?.let { Play.click(this@GridActivity, it, if (kind == Kind.LIVE) tiles.ids.asList() else if (it.kind == Kind.LIVE) lives() else listOf(it.id)) } }
-            setOnItemLongClickListener { _, _, pos, _ -> tiles.at(pos)?.let { i -> Play.menu(this@GridActivity, i, more(i), favourites = category == Query.FAVOURITES, watch = category == Query.WATCH) { app.changed(); if (it == null) finish() else if (category == Query.FAVOURITES || category == Query.WATCH) removed() else { seen = app.dataVersion; tiles.reload(it.id) } } }; true }
+            setOnItemClickListener { _, _, pos, _ -> tiles.at(pos)?.let { Play.click(this@GridActivity, it, queue(it)) } }
+            setOnItemLongClickListener { _, _, pos, _ -> tiles.at(pos)?.let { i -> Play.menu(this@GridActivity, i, queue(i), favourites = category == Query.FAVOURITES, watch = category == Query.WATCH, forgotten = if (category == Query.RECENT) ::removed else null) { app.changed(); if (it == null) finish() else if (category == Query.FAVOURITES || category == Query.WATCH) removed() else { seen = app.dataVersion; tiles.reload(it.id) } } }; true }
         }
         sort = button("") {
             Dialogs.pick(this, "Kolejność", Dialogs.SORT, app.settings.sort) { app.settings.sort = it; app.changed(); load() }
@@ -58,11 +59,6 @@ class GridActivity : Activity() {
     }
 
     override fun onPause() { app.onDropped = null; super.onPause() }
-
-    private fun more(i: pl.szybkatv.data.Item) = if (category != Query.RECENT) emptyList() else listOf("Usuń z ostatnio odtwarzanych" to {
-        Play.forget(app, i, ::removed)
-        Unit
-    })
 
     /** After removing from this list the selection moves to the neighbour, and from an empty list it goes back to the home screen. */
     private fun removed() {

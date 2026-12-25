@@ -34,13 +34,12 @@ class GuideActivity : Activity() {
         view = GuideView(this, ::describe) { item, s ->
             val now = System.currentTimeMillis()
             if (s.start <= now && s.end > now) Play.click(this, item, view.ids.asList())
-            else if (s.programme != null) AlertDialog.Builder(this).setTitle(s.programme.title)
-                .setMessage("${day(s.start)}, ${hours(s.programme)}  ·  ${item.name}\n\n${s.programme.text.ifEmpty { "Brak opisu." }}").show()
+            else if (s.programme != null) Play.programme(this, item, s.programme, view.ids.asList())
         }
-        view.hold = ::choose
+        view.hold = ::menu
         today = button("Dziś") { view.now(); view.requestFocus() }
         tomorrow = button("Jutro") { view.jump(Timeline.day(System.currentTimeMillis(), 1, 6)); view.requestFocus() }
-        group = button("Kategoria: wszystkie  ·  przytrzymaj OK") { choose() }
+        group = button("Kategoria: wszystkie") { choose() }
         setContentView(column().apply {
             setBackgroundColor(BG)
             setPadding(dp(26), dp(14), dp(26), 0)
@@ -58,9 +57,25 @@ class GuideActivity : Activity() {
     override fun onResume() { super.onResume(); if (seen != app.dataVersion) load(keep = seen >= 0); tick.run() }
     override fun onPause() { handler.removeCallbacks(tick); super.onPause() }
 
-    private fun load(keep: Boolean) {
+    /** Held OK. The category stays at the top, because it used to be the only thing here; without a channel there is nothing else to choose. */
+    private fun menu(item: Item?, s: Timeline.Slot?) {
+        if (item == null) return choose()
+        val live = view.ids.asList()
+        val more = arrayListOf<Pair<String, () -> Unit>>("Zmień kategorię kanałów" to ::choose)
+        s?.programme?.let { p -> more += "Opis audycji" to { Play.programme(this, item, p, live) } }
+        Play.menu(this, item, live, more, guide = false) { new ->
+            app.changed()
+            // The channels here are exactly those of the category that has just been hidden.
+            if (new == null && category >= 0) { category = Query.ALL; group.text = "Kategoria: wszystkie" }
+            if (new == null || category == Query.FAVOURITES && !new.fav) load(keep = true, stay = true) else seen = app.dataVersion
+        }
+    }
+
+    /** With [stay], when the selected channel has gone from the list, the selection moves to its neighbour. */
+    private fun load(keep: Boolean, stay: Boolean = false) {
         val now = System.currentTimeMillis()
         val old = view.ids.getOrNull(view.row)
+        val at = view.row
         seen = app.dataVersion
         val q = Home.query(app.settings)
         val ask = { c: Long -> Query(Kind.LIVE, c, q.regions, q.minQuality, q.sort, q.adult) }
@@ -70,7 +85,7 @@ class GuideActivity : Activity() {
             val have = app.guide.have()
             // Channels without a guide at the end, the order in both parts unchanged.
             val ids = (all.filter { it in have } + all.filter { it !in have }).toLongArray()
-            val start = old ?: intent.getLongExtra("id", -1).takeIf { it >= 0 }?.let { id -> if (id in ids) id else app.db.versions(id).firstOrNull { it in ids } } ?: app.db.ids(ask(Query.RECENT), 100).firstOrNull { it in ids } ?: -1
+            val start = old?.let { if (stay && it !in ids) ids.getOrNull(at.coerceAtMost(ids.size - 1)) ?: it else it } ?: intent.getLongExtra("id", -1).takeIf { it >= 0 }?.let { id -> if (id in ids) id else app.db.versions(id).firstOrNull { it in ids } } ?: app.db.ids(ask(Query.RECENT), 100).firstOrNull { it in ids } ?: -1
             until = app.guide.until()
             android.util.Log.i("SzybkaTV", "Program TV: ${ids.size} kanałów, ${all.count { it in have }} z programem, ${(until - now) / 3600_000} h naprzód, ${System.currentTimeMillis() - now} ms")
             app.db.ids(Query(Kind.LIVE, category, setOf("PL"), 0, Query.SORT_LIST, q.adult)).let { pl -> android.util.Log.i("SzybkaTV", "Program TV, polskie: ${pl.size}, z programem ${pl.count { it in have }}") }
@@ -82,7 +97,7 @@ class GuideActivity : Activity() {
                 view.show(ids, start, Timeline.floor(now) - 2 * Timeline.HOUR, minOf(Timeline.ceil(until), Timeline.day(now, 8, 0)), keep)
                 // Opened from a search result: straight to that broadcast.
                 intent.getLongExtra("at", 0).takeIf { it > now && !keep }?.let(view::jump)
-                if (ids.isNotEmpty() && !keep) view.requestFocus()
+                if (ids.isEmpty()) group.requestFocus() else if (!keep) view.requestFocus()
             }
         }
     }
@@ -106,7 +121,7 @@ class GuideActivity : Activity() {
             .setSingleChoiceItems(names.toTypedArray(), keys.indexOf(category)) { d, n ->
                 d.dismiss()
                 category = keys[n]
-                group.text = "Kategoria: ${if (n == 0) "wszystkie" else if (n == 1) "ulubione" else groups[n - 2].name}  ·  przytrzymaj OK"
+                group.text = "Kategoria: ${if (n == 0) "wszystkie" else if (n == 1) "ulubione" else groups[n - 2].name}"
                 load(keep = true)
                 view.requestFocus()
             }.show().ignoreHeldOk()

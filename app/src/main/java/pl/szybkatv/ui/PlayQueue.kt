@@ -24,6 +24,8 @@ object PlayQueue {
     var index = 0
     /** Whether to ask about resuming before the start; concerns only an item chosen manually. */
     var ask = false
+    /** Start from the beginning without a question; counts once. */
+    var restart = false
     var random = false
         private set
     /** Spare items for "Play random" and channels that can be jumped through afterwards. */
@@ -35,11 +37,11 @@ object PlayQueue {
     val size get() = channels?.size ?: fixed.size
 
     fun live(ids: LongArray, start: Int, random: Boolean = false) {
-        channels = ids; fixed = emptyList(); index = start; ask = false; set(random)
+        channels = ids; fixed = emptyList(); index = start; ask = false; restart = false; set(random)
     }
 
-    fun vod(list: List<Playable>, start: Int, ask: Boolean, random: Boolean = false) {
-        channels = null; fixed = list; index = start; this.ask = ask; set(random)
+    fun vod(list: List<Playable>, start: Int, ask: Boolean, random: Boolean = false, restart: Boolean = false) {
+        channels = null; fixed = list; index = start; this.ask = ask; set(random); this.restart = restart
     }
 
     /** Another version in place [i]; the rest of the queue stays. */

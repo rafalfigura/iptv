@@ -281,18 +281,17 @@ class MainActivity : Activity() {
 
     // --- actions ---
 
-    private fun open(i: Item, r: Row) = Play.click(this, i, r.items.orEmpty().filter { it.kind == Kind.LIVE }.map { it.id })
+    private fun open(i: Item, r: Row) = Play.click(this, i, lives(r))
+    private fun lives(r: Row) = r.items.orEmpty().filter { it.kind == Kind.LIVE }.map { it.id }
 
     private fun hold(i: Item, r: Row) {
-        val more = if (r.id == "recent") listOf("Usuń z ostatnio odtwarzanych" to {
-            Play.forget(app, i) { reload(keep = true) }
-            Unit
-        }) else if (r.id != Row.TODAY) emptyList() else listOf("Wylosuj inny na dziś" to {
+        val more = if (r.id != Row.TODAY) emptyList() else listOf("Wylosuj inny na dziś" to {
             val q = Home.query(app.settings)
             app.read { Home.today(app.db, app.settings, q, i.kind, redraw = true); app.ui { reload(keep = true) } }
             Unit
         })
-        Play.menu(this, i, more, favourites = r.id == "fav", watch = r.id == "watch", end = OrderActivity.options(this, r.key) { reload(keep = true) }) { if (it != null) rows.replace(it); reload(keep = true, light = it != null) }
+        Play.menu(this, i, lives(r), more, favourites = r.id == "fav", watch = r.id == "watch", forgotten = if (r.id == "recent") ({ reload(keep = true) }) else null,
+            end = OrderActivity.options(this, r.key) { reload(keep = true) }) { if (it != null) rows.replace(it); reload(keep = true, light = it != null) }
     }
 
     /** The last tile held: only the row menu. */

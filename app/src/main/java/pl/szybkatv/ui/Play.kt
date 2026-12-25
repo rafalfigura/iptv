@@ -18,6 +18,7 @@ import pl.szybkatv.data.Errors
 import pl.szybkatv.data.Halted
 import pl.szybkatv.data.HttpError
 import pl.szybkatv.data.Item
+import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Vpn
 import pl.szybkatv.data.Xtream
 
@@ -154,36 +155,58 @@ object Play {
         }
     }
 
+    // --- one set of actions for menus, the search panel and the guide: the same thing has the same name everywhere ---
+
+    fun startName(i: Item) = if (i.kind == Kind.LIVE) "Oglądaj" else if (Seek.canResume(i.pos, i.dur)) "Wznów" else "Odtwórz"
+    fun detailsName(i: Item) = if (i.kind == Kind.SERIES) "Szczegóły i odcinki" else "Szczegóły"
+    const val GUIDE = "Program TV"
+    const val DAY = "Program dnia"
+    const val TUNE = "Włącz kanał teraz"
+    const val FROM_LIST = "Obejrzyj z listy"
+
+    fun openDetails(activity: Activity, i: Item) = activity.startActivity(Intent(activity, DetailActivity::class.java).putExtra("id", i.id))
+
+    /** Adding to favourites or removing from them; [changed] gets the item in its new state. */
+    fun favourite(app: App, i: Item, changed: (Item?) -> Unit): Pair<String, () -> Unit> = (if (i.fav) "Usuń z ulubionych" else "Dodaj do ulubionych") to {
+        app.write { app.db.setFavourite(i.key, !i.fav); val new = app.db.item(i.id); app.ui { said(app, !i.fav); changed(new) } }
+    }
+
+    /** The same for "To watch". */
+    fun later(app: App, i: Item, changed: (Item?) -> Unit): Pair<String, () -> Unit> = (if (i.watch) "Usuń z do obejrzenia" else "Dodaj do obejrzenia") to {
+        app.write { app.db.setWatch(i.key, !i.watch); val new = app.db.item(i.id); app.ui { saidWatch(app, !i.watch); changed(new) } }
+    }
+
     /**
      * Held OK on a tile or a result. At the top is what concerns the place, so that a second OK is enough:
-     * [more] (e.g. removing from recently played), and on the list of favourites ([favourites]) and "To watch" ([watch]) removing from that list.
+     * [more], and on the list of favourites ([favourites]), "To watch" ([watch]) and recently played ([forgotten], called after the removal) removing from that list.
+     * [live] are the channels the remote then jumps through, as with an ordinary OK; [guide] is false in the TV guide itself.
      */
-    fun menu(activity: Activity, i: Item, more: List<Pair<String, () -> Unit>> = emptyList(), favourites: Boolean = false, watch: Boolean = false, end: List<Pair<String, () -> Unit>> = emptyList(), changed: (Item?) -> Unit) {
+    fun menu(activity: Activity, i: Item, live: List<Long> = listOf(i.id), more: List<Pair<String, () -> Unit>> = emptyList(), favourites: Boolean = false, watch: Boolean = false,
+        forgotten: (() -> Unit)? = null, guide: Boolean = true, end: List<Pair<String, () -> Unit>> = emptyList(), changed: (Item?) -> Unit) {
         val app = activity.app
         app.read {
             val item = app.db.item(i.id) ?: return@read
             val cat = app.db.categoryOf(item.id)
+            val played = app.db.played(item.key) > 0
             app.ui {
                 if (activity.isFinishing) return@ui
                 val options = ArrayList<Pair<String, () -> Unit>>()
-                val favourite: Pair<String, () -> Unit> = (if (item.fav) "Usuń z ulubionych" else "Dodaj do ulubionych") to {
-                    app.write { app.db.setFavourite(item.key, !item.fav); val new = app.db.item(item.id); app.ui { said(app, !item.fav); changed(new) } }
-                }
-                val details: Pair<String, () -> Unit> = when (item.kind) { Kind.LIVE -> "Program dnia"; Kind.MOVIE -> "Szczegóły"; else -> "Odcinki" } to {
-                    if (item.kind == Kind.LIVE) schedule(activity, item)
-                    else activity.startActivity(Intent(activity, DetailActivity::class.java).putExtra("id", item.id))
-                }
-                val later: Pair<String, () -> Unit>? = if (item.kind == Kind.LIVE) null else (if (item.watch) "Usuń z do obejrzenia" else "Dodaj do obejrzenia") to {
-                    app.write { app.db.setWatch(item.key, !item.watch); val new = app.db.item(item.id); app.ui { saidWatch(app, !item.watch); changed(new) } }
+                val star = favourite(app, item, changed)
+                val wait = if (item.kind == Kind.LIVE) null else later(app, item, changed)
+                val drop: Pair<String, () -> Unit> = "Usuń z ostatnio odtwarzanych" to {
+                    forget(app, item) { if (forgotten != null) forgotten() else app.read { val new = app.db.item(item.id); app.ui { changed(new) } } }
                 }
                 val first = favourites && item.fav
-                val firstLater = watch && item.watch && later != null
+                val firstLater = watch && item.watch && wait != null
                 options += more
-                if (firstLater) options += later!!
-                if (first) options += favourite
+                if (forgotten != null) options += drop
+                if (firstLater) options += wait!!
+                if (first) options += star
+                options += startName(item) to { click(activity, item, live) }
                 // A channel has two guides; favourites stand between them, because "Programme of the day" is only a shortcut to the first one.
-                if (item.kind == Kind.LIVE) { options += "Program TV" to { GuideActivity.open(activity, item.id) }; if (!first) options += favourite; options += details }
-                else { options += details; if (!first) options += favourite; if (!firstLater) options += later!! }
+                if (item.kind == Kind.LIVE) { if (guide) options += GUIDE to { GuideActivity.open(activity, item.id) }; if (!first) options += star; options += DAY to { schedule(activity, item, live) } }
+                else { options += detailsName(item) to { openDetails(activity, item) }; if (!first) options += star; if (!firstLater) options += wait!! }
+                if (forgotten == null && played) options += drop
                 if (cat != null) options += "Ukryj kategorię „${cat.name}”" to {
                     app.write { app.db.hideCategory(cat.id); app.ui { Toast.makeText(activity, "Ukryta. Przywrócisz ją w „Wszystkie kategorie”.", Toast.LENGTH_LONG).show(); changed(null) } }
                 }
@@ -207,7 +230,8 @@ object Play {
         }
     }
 
-    fun schedule(activity: Activity, item: Item) {
+    /** [live] are the channels the remote jumps through after the channel is turned on from here. */
+    fun schedule(activity: Activity, item: Item, live: List<Long> = listOf(item.id)) {
         val app = activity.app
         app.read {
             val list = app.guide.day(item.key)
@@ -215,12 +239,18 @@ object Play {
                 if (activity.isFinishing) return@ui
                 val b = AlertDialog.Builder(activity).setTitle(item.name)
                 if (list.isEmpty()) b.setMessage("Nie ma programu dla tego kanału.")
-                else b.setItems(list.map { "${hour(it.start)}  ${it.title}" }.toTypedArray()) { _, n ->
-                    AlertDialog.Builder(activity).setTitle(list[n].title).setMessage("${hours(list[n])}\n\n${list[n].text.ifEmpty { "Brak opisu." }}").show()
-                }
+                else b.setItems(list.map { "${hour(it.start)}  ${it.title}" }.toTypedArray()) { _, n -> programme(activity, item, list[n], live) }
                 b.show()
             }
         }
+    }
+
+    /** One programme of a channel: when it is on, the full description and turning the channel on. */
+    fun programme(activity: Activity, item: Item, p: Programme, live: List<Long>) {
+        val now = System.currentTimeMillis()
+        AlertDialog.Builder(activity).setTitle(p.title)
+            .setMessage("${Airings.day(p.start, now).replaceFirstChar { it.uppercase() }}, ${hours(p)}  ·  ${item.name}\n\n${p.text.ifEmpty { "Brak opisu." }}")
+            .setPositiveButton(if (now in p.start until p.end) "Oglądaj" else TUNE) { _, _ -> click(activity, item, live) }.show().ignoreHeldOk()
     }
 
     fun kindOf(a: Airing) = when (a.kind) { Kind.MOVIE -> "Film"; Kind.SERIES -> "Serial"; else -> "" }
@@ -237,25 +267,29 @@ object Play {
         app.soon { val i = app.db.item(s.item); app.ui { if (i != null && !activity.isDestroyed) click(activity, i) } }
     }
 
-    /** OK on a broadcast: one that is on now plays at once, a future one asks what to do. */
-    fun airing(activity: Activity, a: Airing) {
+    /** The item on the playlists with the title of [a]; null when there is none. Call on the search thread. */
+    fun owned(app: App, a: Airing): Item? =
+        // Only the same title of the same kind; a programme that is neither a film nor a series is not looked for.
+        if (a.kind == Airings.OTHER) null else app.finder.same(pl.szybkatv.data.Title(listOf(Airings.base(a.title, a.kind)), a.year, if (a.kind == Airings.UNKNOWN) -1 else a.kind), pl.szybkatv.data.Home.query(app.settings).with(pl.szybkatv.data.Query.ANY))
+            .firstOrNull()?.let(app.db::item)
+
+    /** OK on a broadcast: one that is on now plays at once, a future one asks what to do. A held OK ([ask]) always asks. */
+    fun airing(activity: Activity, a: Airing, ask: Boolean = false) {
         val app = activity.app
         val now = System.currentTimeMillis()
         val s = a.next(now) ?: return Toast.makeText(activity, "Ta audycja już się skończyła", Toast.LENGTH_SHORT).show()
-        if (s.on(now)) return channel(activity, s)
+        if (s.on(now) && !ask) return channel(activity, s)
         app.search {
             val text = app.guide.text(s)
-            // Only the same title of the same kind; a programme that is neither a film nor a series is not looked for.
-            val have = if (a.kind == Airings.OTHER) null else app.finder.same(pl.szybkatv.data.Title(listOf(Airings.base(a.title, a.kind)), a.year, if (a.kind == Airings.UNKNOWN) -1 else a.kind), pl.szybkatv.data.Home.query(app.settings).with(pl.szybkatv.data.Query.ANY))
-                .firstOrNull()?.let(app.db::item)
+            val have = owned(app, a)
             app.ui {
                 if (activity.isFinishing) return@ui
                 val rest = others(a, s, now, 8)
                 val b = AlertDialog.Builder(activity).setTitle(a.title)
-                    .setMessage(listOf(listOf("${Airings.time(s, now)}–${Airings.hour(s.stop)}", s.channel, kindOf(a), if (a.year > 0) "${a.year}" else "").filter { it.isNotEmpty() }.joinToString("  ·  "), text.ifEmpty { "Brak opisu." }, rest).filter { it.isNotEmpty() }.joinToString("\n\n"))
-                    .setPositiveButton("Włącz kanał teraz") { _, _ -> channel(activity, s) }
+                    .setMessage(listOf(listOf(if (s.on(now)) Airings.time(s, now) else "${Airings.time(s, now)}–${Airings.hour(s.stop)}", s.channel, kindOf(a), if (a.year > 0) "${a.year}" else "").filter { it.isNotEmpty() }.joinToString("  ·  "), text.ifEmpty { "Brak opisu." }, rest).filter { it.isNotEmpty() }.joinToString("\n\n"))
+                    .setPositiveButton(if (s.on(now)) "Oglądaj" else TUNE) { _, _ -> channel(activity, s) }
                     .setNeutralButton("Pokaż w programie TV") { _, _ -> GuideActivity.open(activity, s.item, s.start) }
-                if (have != null) b.setNegativeButton("Obejrzyj z listy") { _, _ -> click(activity, have) }
+                if (have != null) b.setNegativeButton(FROM_LIST) { _, _ -> click(activity, have) }
                 b.show().ignoreHeldOk()
             }
         }
