@@ -15,8 +15,35 @@ object Merge {
     /** A hash for a first search for duplicates; the full keys from [keys] decide about merging anyway. */
     fun hash(kind: Int, title: String): Long { var h = 1125899906842597L + kind; for (c in title) h = 31 * h + c.code; return h }
 
+    /** The title as a provider that loses the letter "ó" writes it ("Królik" as "KRLIK"); null when there is nothing to lose. */
+    fun lost(kind: Int, name: String): String? = if (kind == Kind.LIVE || 'ó' !in name && 'Ó' !in name) null else title(kind, name.replace("ó", "").replace("Ó", ""))
+
+    /** Words that are left of others ("góra", "skóra") without the letter: a title with one may really be a different one. */
+    private val WORDS = setOf("gra", "gry", "gre", "gro", "skra", "skry", "piro")
+    private fun risky(whole: String, short: String): Boolean = whole.split(' ').toSet().let { a -> short.split(' ').any { it in WORDS && it !in a } }
+
+    /** Titles without their "ó" become the whole ones, but only with the same year and when just one title fits. */
+    private fun mended(all: List<Entry>): List<Entry> {
+        val whole = HashMap<String, ArrayList<Entry>>()
+        for (e in all) if (e.year > 0) lost(e.kind, e.name)?.let { whole.getOrPut("${e.kind}:$it:${e.year}") { ArrayList() } += e }
+        if (whole.isEmpty()) return all
+        return all.map { e ->
+            if (e.kind == Kind.LIVE || e.year <= 0) return@map e
+            val mine = title(e.kind, e.name)
+            val fit = whole["${e.kind}:$mine:${e.year}"] ?: return@map e
+            val one = fit.map { title(it.kind, it.name) }.distinct().singleOrNull() ?: return@map e
+            if (one == mine || risky(one, mine)) return@map e
+            val numbers = fit.map { it.number }.filter { it > 0 }.distinct()
+            // Several films of this title and year: without a number it is not known which one this is.
+            if (e.number == 0 && numbers.size > 1) return@map e
+            val twin = fit.firstOrNull { it.number > 0 } ?: fit[0]
+            Entry(e.id, e.kind, twin.name, e.region, e.quality, e.year, e.cat, twin.bare, if (e.number > 0) e.number else twin.number)
+        }
+    }
+
     /** Group key of every item. A film without a year is not merged with one that has it, because it may be a different film. */
-    fun keys(all: List<Entry>): Map<Long, String> {
+    fun keys(items: List<Entry>): Map<Long, String> {
+        val all = mended(items)
         val loose = titles(all)
         // A provider that has two items with different names in one category considers them different; then only an identical name merges them.
         val split = all.groupBy { loose.getValue(it.id) }.filterValues { v -> v.groupBy { it.cat }.any { (_, same) -> same.distinctBy { it.bare }.size > 1 && same.any { it.number == 0 } } }.keys

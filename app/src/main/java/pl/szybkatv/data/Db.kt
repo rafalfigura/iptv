@@ -227,13 +227,22 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         db.execSQL("DELETE FROM version")
         if (!join()) return
         var n = 0
+        // Hashes of titles as they look without the letter "ó", because some providers lose it.
+        val lost = ArrayList<Long>()
         val (ids, hashes) = db.rawQuery("SELECT i.id,i.kind,i.name,i.norm FROM item i JOIN category c ON c.id=i.cat WHERE c.adult=0", null).use { c ->
             val ids = LongArray(c.count); val hashes = LongArray(c.count)
-            while (c.moveToNext()) { ids[n] = c.getLong(0); hashes[n++] = Merge.hash(c.getInt(1), Merge.title(c.getInt(1), c.getString(2), c.getString(3))) }
+            while (c.moveToNext()) {
+                ids[n] = c.getLong(0); hashes[n] = Merge.hash(c.getInt(1), Merge.title(c.getInt(1), c.getString(2), c.getString(3)))
+                Merge.lost(c.getInt(1), c.getString(2))?.let { lost += Merge.hash(c.getInt(1), it); lost += hashes[n] }
+                n++
+            }
             ids to hashes
         }
         val sorted = hashes.sortedArray()
-        val twice = sorted.indices.filter { it > 0 && sorted[it] == sorted[it - 1] }.map { sorted[it] }.distinct().toLongArray()
+        // A shortened title found on the list brings in both itself and the whole one.
+        val mended = HashSet<Long>()
+        for (i in lost.indices step 2) if (sorted.binarySearch(lost[i]) >= 0) { mended += lost[i]; mended += lost[i + 1] }
+        val twice = (sorted.indices.filter { it > 0 && sorted[it] == sorted[it - 1] }.map { sorted[it] } + mended).distinct().sorted().toLongArray()
         if (twice.isEmpty()) return
         val same = ids.indices.filter { twice.binarySearch(hashes[it]) >= 0 }.map { ids[it] }
         val keys = HashMap<Long, String>()

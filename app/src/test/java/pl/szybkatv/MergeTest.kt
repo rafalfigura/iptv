@@ -48,4 +48,23 @@ class MergeTest {
         assertEquals(listOf(3L, 4L), Merge.order(all, playable = 3).map { it.id }.take(2))
         assertEquals(1L, Merge.order(all, chosen = 1).first().id)
     }
+
+    /** Some providers drop the letter "ó" altogether. */
+    @Test fun lostLetters() {
+        one(Kind.MOVIE, "Aksamitny królik (2023)", "PL - AKSAMITNY KRLIK (2023)")
+        one(Kind.MOVIE, "Król Artur (2004)", "Krol Artur (2004)", "KRL ARTUR (2004)")
+        one(Kind.SERIES, "Ósemka (2023)", "PL - SEMKA (2023)")
+        // No year, another year, another kind of item, or a title that is a word of its own.
+        apart(Kind.MOVIE, "Zabójca", "ZABJCA"); apart(Kind.MOVIE, "Zabójca (2007)", "ZABJCA (2022)")
+        apart(Kind.MOVIE, "Góra śmierci (2021)", "Gra śmierci (2021)")
+        apart(Kind.LIVE, "PL | Pókaż TV", "PL | Pkaż TV")
+        // Two whole titles fit, so it is not known which one it is.
+        apart(Kind.MOVIE, "Rój (2020)", "Rjó (2020)", "RJ (2020)")
+    }
+    @Test fun lostLettersAndNumbers() {
+        fun v(id: Long, name: String, n: Int) = Entry(id, Kind.MOVIE, name, "", 0, 2021, number = n)
+        fun n(vararg e: Entry) = Merge.keys(e.toList()).values.toSet().size
+        assertEquals(1, n(v(1, "Królik", 5), v(2, "Krlik", 5))); assertEquals(2, n(v(1, "Królik", 5), v(2, "Krlik", 6)))
+        assertEquals(1, n(v(1, "Królik", 5), v(2, "Krlik", 0))); assertEquals(3, n(v(1, "Królik", 5), v(2, "Królik", 6), v(3, "Krlik", 0)))
+    }
 }
