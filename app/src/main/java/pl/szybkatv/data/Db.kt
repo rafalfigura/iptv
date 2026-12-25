@@ -1,0 +1,661 @@
+package pl.szybkatv.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import pl.szybkatv.core.Groups
+import pl.szybkatv.core.Kind
+import pl.szybkatv.core.Merge
+import pl.szybkatv.core.Mix
+import pl.szybkatv.core.Names
+import pl.szybkatv.core.RowOrder
+
+/**
+ * The whole playlist lives in local SQLite. An import runs in one transaction, and thanks to WAL
+ * the screen keeps reading the previous version of the playlist all the time.
+ */
+class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        db.enableWriteAheadLogging()
+    }
+
+    override fun onCreate(db: SQLiteDatabase) = SCHEMA.forEach(db::execSQL)
+
+    /** The user's playlists, favourites, progress and hidden categories stay. Only the playlist content loads again. */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        val state = db.rawQuery("PRAGMA table_info(state)", null).map { it.getString(1) }
+        if (state.isNotEmpty() && "watch" !in state) db.execSQL("ALTER TABLE state ADD COLUMN watch INTEGER NOT NULL DEFAULT 0")
+        neutralNames(db)
+        if (oldVersion >= 5) return
+        if (oldVersion == 2) SCHEMA.filter { "TABLE version(" in it || "TABLE choice(" in it }.forEach(db::execSQL)
+        if (oldVersion in 2..4) {
+            // Full names from the provider arrive with the next refresh; until then everything that exists stays.
+            if (oldVersion < 4) db.execSQL("ALTER TABLE item ADD COLUMN raw TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE item ADD COLUMN tmdb INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE source SET updated=0")
+            return regroup(db)
+        }
+        val keep = setOf("source", "state", "hidden", "usage", "firstseen", "showlast", "choice")
+        val existing = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).map { it.getString(0) }.toSet()
+        for (sql in SCHEMA) {
+            val name = Regex("TABLE (\\w+)").find(sql)?.groupValues?.get(1) ?: continue
+            if (name in existing && name !in keep) db.execSQL("DROP TABLE $name")
+        }
+        val kept = existing intersect keep
+        for (sql in SCHEMA) if (Regex("TABLE (\\w+)").find(sql)?.groupValues?.get(1) !in kept) db.execSQL(sql)
+        db.execSQL("UPDATE source SET updated=0")
+    }
+
+    /** Old automatic account names change once to neutral ones; names typed by the viewer stay. */
+    private fun neutralNames(db: SQLiteDatabase) {
+        if (db.rawQuery("PRAGMA table_info(source)", null).map { it.getString(1) }.isEmpty()) return
+        val all = db.rawQuery("SELECT id,name FROM source ORDER BY id", null).map { it.getLong(0) to it.getString(1) }
+        val names = all.map { it.second }.toMutableList()
+        for ((n, s) in all.withIndex()) if (Regex("""IPTV( \d+)?""").matches(s.second)) {
+            names[n] = freeName(names)
+            db.execSQL("UPDATE source SET name=? WHERE id=${s.first}", arrayOf(names[n]))
+        }
+    }
+
+    // --- sources ---
+
+    /** Name for an account the viewer has not named: "Konto 1", "Konto 2". */
+    fun freeName() = freeName(sources().map { it.name })
+    private fun freeName(taken: List<String>) = generateSequence(1) { it + 1 }.map { "Konto $it" }.first { it !in taken }
+
+    fun sources(): List<Source> = readableDatabase.rawQuery(
+        "SELECT id,name,xtream,url,user,pass,ua,updated FROM source ORDER BY id", null
+    ).map { sourceOf(it) }
+
+    fun source(id: Long): Source? = readableDatabase.rawQuery(
+        "SELECT id,name,xtream,url,user,pass,ua,updated FROM source WHERE id=$id", null
+    ).map { sourceOf(it) }.firstOrNull()
+
+    private fun sourceOf(c: Cursor) = Source(
+        c.getLong(0), c.getString(1), c.getInt(2) == 1, c.getString(3),
+        c.getString(4), c.getString(5), c.getString(6), c.getLong(7)
+    )
+
+    fun addSource(name: String, xtream: Boolean, url: String, user: String, pass: String, ua: String): Long =
+        writableDatabase.insertOrThrow("source", null, ContentValues().apply {
+            put("name", name); put("xtream", if (xtream) 1 else 0); put("url", url)
+            put("user", user); put("pass", pass); put("ua", ua)
+        })
+
+    /** New data of the same account; favourites and history stay, because they do not depend on the address. */
+    fun updateSource(id: Long, name: String, xtream: Boolean, url: String, user: String, pass: String, ua: String) {
+        writableDatabase.update("source", ContentValues().apply {
+            put("name", name); put("xtream", if (xtream) 1 else 0); put("url", url)
+            put("user", user); put("pass", pass); put("ua", ua)
+        }, "id=$id", null)
+    }
+
+    fun categoryCount(source: Long): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM category WHERE source=$source", null).map { it.getInt(0) }.first()
+
+    /** Favourites from playlist [id] and the same item from another playlist, if there is one. */
+    fun favouritesOf(id: Long): List<Pair<String, String?>> {
+        val twins = twins(readableDatabase, id)
+        return readableDatabase.rawQuery("SELECT i.key,i.name FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.fav>0 AND i.source=$id GROUP BY i.key ORDER BY s.fav DESC", null)
+            .map { it.getString(1) to twins[it.getString(0)] }
+    }
+
+    /** For every watched or favourite item of playlist [id], the key of the same thing on another playlist: a version from the group or an identical name. */
+    private fun twins(db: SQLiteDatabase, id: Long): Map<String, String> {
+        val out = HashMap<String, String>()
+        db.rawQuery("SELECT i.id,i.key,i.kind,i.norm,i.year FROM state s CROSS JOIN item i ON i.key=s.key WHERE i.source=$id AND (s.fav>0 OR s.watch>0 OR s.played>0 OR s.pos>0 OR s.seen=1)", null)
+            .map { arrayOf(it.getLong(0), it.getString(1), it.getInt(2), it.getString(3), it.getInt(4)) }.forEach { (item, key, kind, norm, year) ->
+                val twin = db.rawQuery("SELECT o.key FROM version v JOIN version w ON w.grp=v.grp JOIN item o ON o.id=w.item WHERE v.item=$item AND o.source<>$id ORDER BY w.rank LIMIT 1", null).map { it.getString(0) }.firstOrNull()
+                    ?: db.rawQuery("SELECT key FROM item WHERE kind=$kind AND source<>$id AND norm=? AND (year=$year OR year=0 OR $year=0) ORDER BY id LIMIT 1", arrayOf(norm as String)).map { it.getString(0) }.firstOrNull()
+                if (twin != null) out[key as String] = twin
+            }
+        return out
+    }
+
+    /** Deletes a playlist together with its history. Favourites and the stopping point move to the same thing on another playlist. */
+    fun deleteSource(id: Long) {
+        val db = writableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            for ((from, to) in twins(db, id)) {
+                ensure(db, to)
+                // Position and length go together, from the version watched later.
+                db.execSQL("UPDATE state SET pos=(SELECT o.pos FROM state o WHERE o.key=?),dur=(SELECT o.dur FROM state o WHERE o.key=?) WHERE key=? AND played<(SELECT o.played FROM state o WHERE o.key=?)", arrayOf(from, from, to, from))
+                db.execSQL("UPDATE state SET fav=MAX(fav,(SELECT o.fav FROM state o WHERE o.key=?)),seen=MAX(seen,(SELECT o.seen FROM state o WHERE o.key=?)),played=MAX(played,(SELECT o.played FROM state o WHERE o.key=?)),watch=MAX(watch,(SELECT o.watch FROM state o WHERE o.key=?)) WHERE key=?", arrayOf(from, from, from, from, to))
+            }
+            // Every key starts with the playlist number and a colon, and a semicolon is the next character.
+            for (t in listOf("state", "showlast", "meta", "choice", "guide")) db.execSQL("DELETE FROM $t WHERE key>='$id:' AND key<'$id;'")
+            db.execSQL("DELETE FROM usage WHERE EXISTS(SELECT 1 FROM category c WHERE c.source=$id AND c.kind=usage.kind AND c.raw=usage.raw) AND NOT EXISTS(SELECT 1 FROM category c WHERE c.source<>$id AND c.kind=usage.kind AND c.raw=usage.raw)")
+            db.execSQL("DELETE FROM guideurl WHERE source=$id")
+            clearSource(db, id)
+            db.execSQL("DELETE FROM source WHERE id=$id")
+            db.execSQL("DELETE FROM hidden WHERE source=$id")
+            db.execSQL("DELETE FROM firstseen WHERE source=$id")
+            regroup(db)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+            regrouped()
+        }
+    }
+
+    fun clearSource(db: SQLiteDatabase, id: Long) {
+        val others = db.rawQuery("SELECT 1 FROM item WHERE source<>$id LIMIT 1", null).use { it.moveToFirst() }
+        if (others) db.execSQL("DELETE FROM fts WHERE docid IN (SELECT id FROM item WHERE source=$id)")
+        else db.execSQL("DELETE FROM fts")
+        db.execSQL("DELETE FROM item WHERE source=$id")
+        db.execSQL("DELETE FROM episode WHERE source=$id")
+        db.execSQL("DELETE FROM category WHERE source=$id")
+    }
+
+    // --- versions of the same thing ---
+
+    @Volatile private var cached: Groups? = null
+
+    /** Whether to merge versions of the same title into one tile. */
+    var join: () -> Boolean = { true }
+
+    /** After changing the merge setting. */
+    fun rejoin() {
+        val db = writableDatabase
+        db.beginTransactionNonExclusive()
+        try { regroup(db); db.setTransactionSuccessful() } finally { db.endTransaction(); regrouped() }
+    }
+
+    /** Call after committing a transaction that changed the groups. */
+    fun regrouped() { cached = null }
+
+    fun groups(): Groups = cached ?: run {
+        val out = ArrayList<LongArray>()
+        val row = ArrayList<Long>()
+        var name = ""
+        readableDatabase.rawQuery("SELECT item,grp FROM version ORDER BY grp,rank", null).use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(1) != name) { if (row.size > 1) out += row.toLongArray(); row.clear(); name = c.getString(1) }
+                row += c.getLong(0)
+            }
+        }
+        if (row.size > 1) out += row.toLongArray()
+        Groups(out).also { cached = it }
+    }
+
+    /** Counts the groups again. First only title hashes, because on a big playlist full names would not fit in memory. */
+    fun regroup(db: SQLiteDatabase) {
+        val from = android.os.SystemClock.elapsedRealtime()
+        db.execSQL("DELETE FROM version")
+        if (!join()) return
+        var n = 0
+        val (ids, hashes) = db.rawQuery("SELECT i.id,i.kind,i.name,i.norm FROM item i JOIN category c ON c.id=i.cat WHERE c.adult=0", null).use { c ->
+            val ids = LongArray(c.count); val hashes = LongArray(c.count)
+            while (c.moveToNext()) { ids[n] = c.getLong(0); hashes[n++] = Merge.hash(c.getInt(1), Merge.title(c.getInt(1), c.getString(2), c.getString(3))) }
+            ids to hashes
+        }
+        val sorted = hashes.sortedArray()
+        val twice = sorted.indices.filter { it > 0 && sorted[it] == sorted[it - 1] }.map { sorted[it] }.distinct().toLongArray()
+        if (twice.isEmpty()) return
+        val same = ids.indices.filter { twice.binarySearch(hashes[it]) >= 0 }.map { ids[it] }
+        val keys = HashMap<Long, String>()
+        val all = same.chunked(500).flatMap { part ->
+            db.rawQuery("SELECT id,kind,name,region,quality,year,key,cat,raw,tmdb FROM item WHERE id IN (${part.joinToString(",")})", null).map {
+                keys[it.getLong(0)] = it.getString(6)
+                Merge.Entry(it.getLong(0), it.getInt(1), it.getString(2), it.getString(3), it.getInt(4), it.getInt(5), it.getLong(7), Names.bare(it.getString(8)), it.getInt(9))
+            }
+        }
+        val chosen = db.rawQuery("SELECT grp,key FROM choice", null).map { it.getString(0) to it.getString(1) }.toMap()
+        val group = Merge.keys(all)
+        db.compileStatement("INSERT INTO version VALUES(?,?,?)").use { ins ->
+            for ((name, versions) in all.groupBy { group.getValue(it.id) }) {
+                if (versions.size < 2) continue
+                Merge.order(versions, versions.firstOrNull { keys[it.id] == chosen[name] }?.id ?: -1).forEachIndexed { rank, e ->
+                    ins.bindLong(1, e.id); ins.bindString(2, name); ins.bindLong(3, rank.toLong()); ins.executeInsert()
+                }
+            }
+        }
+        android.util.Log.i("SzybkaTV", "Wersje: ${same.size} pozycji się powtarza na ${ids.size}, ${android.os.SystemClock.elapsedRealtime() - from} ms")
+    }
+
+    /** A manually chosen version becomes the one shown, also after playlists are refreshed. */
+    fun choose(id: Long) {
+        val db = writableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            db.execSQL("INSERT OR REPLACE INTO choice(grp,key) SELECT v.grp,i.key FROM version v JOIN item i ON i.id=v.item WHERE v.item=$id")
+            db.execSQL("UPDATE version SET rank=CASE WHEN item=$id THEN 0 ELSE rank+1 END WHERE grp=(SELECT grp FROM version WHERE item=$id)")
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction(); regrouped() }
+    }
+
+    /** Keys of all versions of this item: favourites and progress are shared by the whole group. */
+    private fun family(key: String): List<String> {
+        val g = groups()
+        if (g.isEmpty) return listOf(key)
+        val id = readableDatabase.rawQuery("SELECT id FROM item WHERE key=? LIMIT 1", arrayOf(key)).map { it.getLong(0) }.firstOrNull() ?: return listOf(key)
+        if (g.of(id) < 0) return listOf(key)
+        return (readableDatabase.rawQuery("SELECT key FROM item WHERE id IN (${g.versions(id).joinToString(",")})", null).map { it.getString(0) } + key).distinct()
+    }
+    private fun marks(n: Collection<*>) = n.joinToString(",") { "?" }
+
+    /** The version watched last: a series returns to it, because only that one knows the watched episodes. */
+    fun continued(id: Long): Long = readableDatabase.rawQuery(
+        "SELECT i.id FROM item i JOIN state s ON s.key=i.key WHERE i.id IN (${groups().versions(id).joinToString(",")}) AND s.played>0 ORDER BY s.played DESC LIMIT 1", null
+    ).map { it.getLong(0) }.firstOrNull() ?: id
+
+    /** Without items whose other version has already been watched. */
+    private fun withoutSeen(ids: LongArray): LongArray {
+        val g = groups()
+        if (g.isEmpty || ids.isEmpty()) return ids
+        val seen = readableDatabase.rawQuery("SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 OR s.seen=1", null)
+            .map { g.of(it.getLong(0)) }.filter { it >= 0 }.toSet()
+        return if (seen.isEmpty()) ids else ids.filter { g.of(it) !in seen }.toLongArray()
+    }
+
+    /** How many tiles fewer each category has after merging versions. */
+    private fun extra(where: String, args: List<String>): Map<Long, Int> = if (groups().isEmpty) emptyMap() else readableDatabase.rawQuery(
+        "SELECT i.cat,COUNT(*)-COUNT(DISTINCT v.grp) FROM version v CROSS JOIN item i ON i.id=v.item WHERE $where GROUP BY i.cat", args.toTypedArray()
+    ).map { it.getLong(0) to it.getInt(1) }.toMap()
+
+    // --- browsing ---
+
+    fun filters(q: Query, args: MutableList<String>, regions: Boolean = true, hidden: Boolean = false): String {
+        val sb = StringBuilder(" AND i.cat NOT IN (SELECT id FROM category WHERE ${if (hidden) "0" else "hidden=1"}")
+        if (!q.adult) sb.append(" OR adult=1")
+        sb.append(')')
+        if (regions && q.regions.isNotEmpty()) {
+            // Without a marked language it is not known to be foreign, so such items stay.
+            sb.append(" AND i.region IN ('','MULTI',").append(q.regions.joinToString(",") { "?" }).append(')')
+            args += q.regions
+        }
+        if (q.minQuality > 0) sb.append(" AND (i.quality=0 OR i.quality>=").append(q.minQuality).append(')') // without a mark it is not known to be poor quality
+        return sb.toString()
+    }
+
+    fun kinds(q: Query) = if (q.kind == Query.ANY) "i.kind IN (0,1,2)" else "i.kind=${q.kind}"
+
+    /** Non-empty categories in playlist order; hidden ones only on request. */
+    fun categories(q: Query, hidden: Boolean = false): List<Category> {
+        val args = ArrayList<String>()
+        val where = filters(q, args, hidden = hidden)
+        val extra = extra(kinds(q) + where, args)
+        return readableDatabase.rawQuery(
+            "SELECT c.id,c.name,t.n,c.kind,c.raw,c.hidden,t.pl*2>=t.n FROM (SELECT i.cat AS cat,COUNT(*) AS n,SUM(i.region='PL') AS pl FROM item i WHERE ${kinds(q)}$where GROUP BY i.cat) t " +
+                "JOIN category c ON c.id=t.cat ORDER BY c.id", args.toTypedArray()
+        ).map { Category(it.getLong(0), it.getString(1), it.getInt(2) - (extra[it.getLong(0)] ?: 0), it.getInt(3), it.getString(4), it.getInt(5) == 1, it.getInt(6) == 1) }
+    }
+
+    /** Categories of which the screen shows less than half: the name, how many are on the playlist, how many are visible and what disappeared. */
+    fun shrunk(q: Query): List<String> {
+        val shown = categories(q, hidden = true).associateBy { it.id }
+        val before = categories(Query(Query.ANY, Query.ALL, emptySet(), 0, 0, true), hidden = true)
+        val raw = readableDatabase.rawQuery("SELECT cat,COUNT(*) FROM item GROUP BY cat", null).map { it.getLong(0) to it.getInt(1) }.toMap()
+        return before.mapNotNull { c ->
+            val all = raw[c.id] ?: 0
+            val n = shown[c.id]?.count ?: 0
+            if (n * 2 >= all) null else "${c.name}: na liście $all, widać $n (połączone wersje ${all - c.count}, język, jakość lub dla dorosłych ${c.count - n})"
+        }
+    }
+
+    /** Categories of the same name, one from each playlist. */
+    fun categoryIds(kind: Int, raw: String): List<Long> = readableDatabase.rawQuery("SELECT id FROM category WHERE kind=$kind AND raw=?", arrayOf(raw)).map { it.getLong(0) }
+
+    /** Identifiers only; full rows are fetched just for the visible part. */
+    fun ids(q: Query, limit: Int = -1): LongArray {
+        // Playlist order: channel, film, series and again, otherwise films would come after thousands of channels.
+        if (q.kind == Query.ANY && q.category == Query.ALL && q.sort == Query.SORT_LIST)
+            return Mix.interleave(listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES).map { ids(q.with(it), limit) })
+        if (q.category == Query.ADDED) return addedIds(q, 30, if (limit < 0) 500 else limit)
+        val args = ArrayList<String>()
+        val sql = when {
+            q.category == Query.FAVOURITES || q.category == Query.WATCH ->
+                "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.${if (q.category == Query.WATCH) "watch" else "fav"}>0 AND ${kinds(q)}" +
+                    (if (q.adult) "" else " AND i.cat NOT IN (SELECT id FROM category WHERE adult=1)") + " GROUP BY i.key ORDER BY s.${if (q.category == Query.WATCH) "watch" else "fav"} DESC,i.id"
+            q.category == Query.RECENT ->
+                "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND ${kinds(q)}" +
+                    (if (q.adult) "" else " AND i.cat NOT IN (SELECT id FROM category WHERE adult=1)") + " GROUP BY i.key ORDER BY s.played DESC LIMIT ${wider(if (limit < 0) 100 else limit)}"
+            else -> "SELECT i.id FROM item i WHERE ${kinds(q)}" +
+                (if (q.category >= 0) " AND i.cat=${q.category}" else "") + filters(q, args) + order(q.sort)
+        }
+        val out = readableDatabase.rawQuery(if (limit < 0 || " LIMIT " in sql) sql else "$sql LIMIT ${wider(limit)}", args.toTypedArray()).use { c ->
+            LongArray(c.count) { c.moveToNext(); c.getLong(0) }
+        }
+        // Recently played holds the version that was really watched.
+        return groups().merged(out, first = q.category == Query.RECENT).cut(limit)
+    }
+
+    /** A reserve for versions that disappear after merging. */
+    private fun wider(limit: Int) = if (groups().isEmpty) limit else limit * 3
+    private fun LongArray.cut(limit: Int) = if (limit in 0 until size) copyOf(limit) else this
+
+    private fun order(sort: Int) = when (sort) {
+        Query.SORT_NAME -> " ORDER BY i.norm"
+        Query.SORT_NEWEST -> " ORDER BY i.added DESC,i.year DESC,i.id"
+        Query.SORT_RATING -> " ORDER BY i.rating DESC,i.id"
+        else -> " ORDER BY i.id"
+    }
+
+    /** State shared by all versions: the position from the one watched last, while the whole group is a favourite. */
+    private class Shared(val fav: Boolean, val pos: Long, val dur: Long, val last: String, val watch: Boolean)
+
+    private fun shared(ids: List<Long>): Map<Long, Shared> {
+        val g = groups()
+        val mine = ids.filter { g.of(it) >= 0 }
+        if (mine.isEmpty()) return emptyMap()
+        val rows = readableDatabase.rawQuery(
+            "SELECT i.id,s.fav,s.pos,s.dur,IFNULL(l.last,''),s.watch FROM item i JOIN state s ON s.key=i.key LEFT JOIN showlast l ON l.key=i.key " +
+                "WHERE i.id IN (${mine.flatMap { g.versions(it).asList() }.distinct().joinToString(",")}) ORDER BY s.played DESC", null
+        ).map { g.of(it.getLong(0)) to Shared(it.getLong(1) > 0, it.getLong(2), it.getLong(3), it.getString(4), it.getLong(5) > 0) }.groupBy({ it.first }, { it.second })
+        return mine.mapNotNull { id -> rows[g.of(id)]?.let { r -> id to Shared(r.any { it.fav }, r[0].pos, r[0].dur, r[0].last, r.any { it.watch }) } }.toMap()
+    }
+
+    fun items(ids: List<Long>): List<Item> = shared(ids).let { shared -> readableDatabase.rawQuery(
+        "SELECT i.id,i.source,i.kind,i.name,i.region,i.quality,i.year,i.rating,i.logo,i.url,i.ext,i.key,i.ua,i.ref," +
+            "IFNULL(s.fav,0),IFNULL(s.pos,0),IFNULL(s.dur,0),i.added,i.neweps,IFNULL(l.last,''),i.alt,i.tmdb,IFNULL(s.watch,0) FROM item i LEFT JOIN state s ON s.key=i.key LEFT JOIN showlast l ON l.key=i.key " +
+            "WHERE i.id IN (${ids.joinToString(",")})", null
+    ).map {
+        val s = shared[it.getLong(0)]
+        Item(
+            it.getLong(0), it.getLong(1), it.getInt(2), it.getString(3), it.getString(4), it.getInt(5),
+            it.getInt(6), it.getFloat(7), it.getString(8), it.getString(9), it.getString(10), it.getString(11),
+            it.getString(12), it.getString(13), s?.fav ?: (it.getLong(14) > 0), s?.pos ?: it.getLong(15), s?.dur ?: it.getLong(16),
+            it.getLong(17), it.getInt(18) == 1, s?.last ?: it.getString(19), it.getString(20).split('\n').filter { t -> t.isNotEmpty() }, it.getInt(21),
+            watch = s?.watch ?: (it.getLong(22) > 0)
+        )
+    } }
+
+    fun itemsInOrder(ids: List<Long>): List<Item> {
+        if (ids.isEmpty()) return emptyList()
+        val byId = items(ids).associateBy { it.id }
+        return ids.mapNotNull { byId[it] }
+    }
+
+    // --- Start tab ---
+
+    /** The current identifier of the item with the given key, if it passes the filters. */
+    fun idOf(key: String, kind: Int, f: Query): Long? {
+        val args = arrayListOf(key)
+        return readableDatabase.rawQuery(
+            "SELECT i.id FROM item i WHERE i.key=? AND i.kind=$kind" + filters(f, args) + " LIMIT 1", args.toTypedArray()
+        ).map { it.getLong(0) }.firstOrNull()
+    }
+
+    private val unwatched = " AND NOT EXISTS(SELECT 1 FROM state s WHERE s.key=i.key AND (s.played>0 OR s.seen=1))"
+
+    /** Candidates for a random pick: preferably with a poster and a rating of 6 or more, and when there are none, ever wider. */
+    fun unwatched(kind: Int, f: Query): LongArray {
+        for (extra in listOf(" AND i.logo<>'' AND i.rating>=6", " AND i.logo<>''", "")) {
+            val args = ArrayList<String>()
+            val ids = readableDatabase.rawQuery(
+                "SELECT i.id FROM item i WHERE i.kind=$kind" + filters(f, args) + extra + unwatched, args.toTypedArray()
+            ).use { c -> LongArray(c.count) { c.moveToNext(); c.getLong(0) } }
+            val new = withoutSeen(groups().merged(ids))
+            if (new.isNotEmpty()) return new
+        }
+        return LongArray(0)
+    }
+
+    /** From the most watched categories; without history the best rated among the newest. */
+    fun recommendedIds(f: Query, without: List<Long>, limit: Int): List<Long> =
+        withoutSeen(groups().merged(recommended(f, without, wider(limit)).toLongArray())).take(limit)
+
+    private fun recommended(f: Query, without: List<Long>, limit: Int): List<Long> {
+        val cats = readableDatabase.rawQuery(
+            "SELECT i.cat FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND i.kind IN (1,2) " +
+                "GROUP BY i.cat ORDER BY COUNT(*) DESC,MAX(s.played) DESC LIMIT 5", null
+        ).map { it.getLong(0) }
+        val skip = if (without.isEmpty()) "" else " AND i.id NOT IN (${without.joinToString(",")})"
+        if (cats.isNotEmpty()) {
+            val args = ArrayList<String>()
+            val ids = readableDatabase.rawQuery(
+                "SELECT i.id FROM item i WHERE i.kind IN (1,2) AND i.cat IN (${cats.joinToString(",")})" + filters(f, args) +
+                    skip + unwatched + " ORDER BY i.rating DESC,i.added DESC,i.id LIMIT $limit", args.toTypedArray()
+            ).map { it.getLong(0) }
+            if (ids.isNotEmpty()) return ids
+        }
+        val args = ArrayList<String>()
+        return readableDatabase.rawQuery(
+            "SELECT id FROM (SELECT i.id AS id,i.rating AS r FROM item i WHERE i.kind IN (1,2)" + filters(f, args) +
+                skip + unwatched + " ORDER BY i.added DESC,i.year DESC LIMIT 200) ORDER BY r DESC LIMIT $limit", args.toTypedArray()
+        ).map { it.getLong(0) }
+    }
+
+    /** New items from the last [days] days, newest first. */
+    fun addedIds(q: Query, days: Int, limit: Int): LongArray {
+        val now = System.currentTimeMillis() / 1000
+        val args = ArrayList<String>()
+        val kinds = if (q.kind == Query.ANY) "i.kind IN (1,2)" else "i.kind=${q.kind}"
+        return readableDatabase.rawQuery(
+            "SELECT i.id FROM item i WHERE i.added>${now - days * 86400L} AND i.added<=${now + 86400} AND $kinds" +
+                filters(q, args) + " ORDER BY i.added DESC,i.id DESC LIMIT ${wider(limit)}", args.toTypedArray()
+        ).use { c -> LongArray(c.count) { c.moveToNext(); c.getLong(0) } }.let { groups().merged(it).cut(limit) }
+    }
+
+    /** Categories in the [mode] order from [RowOrder]. With all types at once they interleave, so that films are not below hundreds of channels. */
+    fun orderedCategories(q: Query, mode: Int, hidden: Boolean = false): List<Category> {
+        val all = categories(q, hidden)
+        fun mixed(l: List<Category>) = RowOrder.mix(l.groupBy { it.kind }.toSortedMap().values.toList())
+        return when (mode) {
+            RowOrder.NAME -> { val c = java.text.Collator.getInstance(java.util.Locale("pl")); all.sortedWith { a, b -> c.compare(a.name, b.name) } }
+            RowOrder.LIST -> mixed(all)
+            RowOrder.NEWEST -> {
+                val at = readableDatabase.rawQuery("SELECT i.cat,MAX(i.added) FROM item i WHERE ${kinds(q)} AND i.added<=${System.currentTimeMillis() / 1000 + 86400} GROUP BY i.cat", null)
+                    .map { it.getLong(0) to it.getLong(1) }.toMap()
+                all.sortedByDescending { at[it.id] ?: 0 }
+            }
+            else -> {
+                val used = readableDatabase.rawQuery("SELECT c.id,u.n FROM usage u JOIN category c ON c.kind=u.kind AND c.raw=u.raw", null)
+                    .map { it.getLong(0) to it.getInt(1) }.toMap()
+                val (known, rest) = all.sortedByDescending { it.count }.partition { (used[it.id] ?: 0) > 0 }
+                val (polish, other) = rest.partition { it.polish }
+                known.sortedByDescending { used[it.id] } + mixed(polish) + mixed(other)
+            }
+        }
+    }
+
+    /** All categories, hidden ones too, for the selection screen: name, number of items and whether hidden. */
+    fun allCategories(kind: Int): List<Pair<Category, Boolean>> = extra("i.kind=$kind", emptyList()).let { extra -> readableDatabase.rawQuery(
+        "SELECT c.id,c.name,(SELECT COUNT(*) FROM item i WHERE i.kind=c.kind AND i.cat=c.id),c.kind,c.hidden FROM category c WHERE c.kind=$kind ORDER BY c.id", null
+    ).map { Category(it.getLong(0), it.getString(1), it.getInt(2) - (extra[it.getLong(0)] ?: 0), it.getInt(3)) to (it.getInt(4) == 1) } }
+
+    fun setHidden(ids: Collection<Long>, hidden: Boolean) {
+        val db = writableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            for (id in ids) {
+                if (hidden) db.execSQL("INSERT OR IGNORE INTO hidden(source,kind,raw) SELECT source,kind,raw FROM category WHERE id=$id")
+                else db.execSQL("DELETE FROM hidden WHERE EXISTS(SELECT 1 FROM category c WHERE c.id=$id AND c.source=hidden.source AND c.kind=hidden.kind AND c.raw=hidden.raw)")
+                db.execSQL("UPDATE category SET hidden=${if (hidden) 1 else 0} WHERE id=$id")
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun categoryOf(item: Long): Category? = readableDatabase.rawQuery(
+        "SELECT c.id,c.name,c.kind FROM item i JOIN category c ON c.id=i.cat WHERE i.id=$item", null
+    ).map { Category(it.getLong(0), it.getString(1), 0, it.getInt(2)) }.firstOrNull()
+
+    /** Deletes a history entry together with the progress, and for a series the progress of its episodes too. Favourites and "watched" stay. */
+    fun forgetPlayed(keys: List<String>) {
+        val db = writableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            for (key in keys.flatMap(::family)) {
+                db.execSQL("UPDATE state SET played=0,pos=0 WHERE key=? OR key IN (SELECT e.key FROM episode e JOIN item i ON i.id=e.show WHERE i.key=?)", arrayOf(key, key))
+                db.execSQL("DELETE FROM showlast WHERE key=?", arrayOf(key))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun setLastEpisode(show: String, text: String) =
+        writableDatabase.execSQL("INSERT OR REPLACE INTO showlast(key,last) VALUES(?,?)", arrayOf(show, text))
+
+    fun item(id: Long): Item? = items(listOf(id)).firstOrNull()
+
+    /** Languages present on the playlists with the number of items. */
+    fun regions(): List<Pair<String, Int>> = readableDatabase.rawQuery(
+        "SELECT region,COUNT(*) FROM item GROUP BY region ORDER BY COUNT(*) DESC", null
+    ).map { it.getString(0) to it.getInt(1) }
+
+    fun counts(source: Long): IntArray {
+        val out = IntArray(3)
+        readableDatabase.rawQuery("SELECT kind,COUNT(*) FROM item WHERE source=$source GROUP BY kind", null)
+            .map { out[it.getInt(0)] = it.getInt(1) }
+        return out
+    }
+
+    fun episodes(show: Long): List<Episode> = readableDatabase.rawQuery(
+        "SELECT e.season,e.number,e.title,e.url,e.key,e.ua,e.ref,IFNULL(s.pos,0),IFNULL(s.dur,0),IFNULL(s.seen,0),IFNULL(s.played,0) " +
+            "FROM episode e LEFT JOIN state s ON s.key=e.key WHERE e.show=$show ORDER BY e.season=0,e.season,e.number", null
+    ).map {
+        Episode(
+            it.getInt(0), it.getInt(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5),
+            it.getString(6), it.getLong(7), it.getLong(8), it.getInt(9) == 1, it.getLong(10)
+        )
+    }
+
+    // --- user state (survives a playlist refresh) ---
+
+    fun played(key: String): Long = family(key).let { all ->
+        readableDatabase.rawQuery("SELECT IFNULL(MAX(played),0) FROM state WHERE key IN (${marks(all)})", all.toTypedArray()).map { it.getLong(0) }.first() }
+
+    /** Progress of many episodes at once. */
+    fun states(keys: List<String>): Map<String, Triple<Long, Long, Boolean>> {
+        val out = HashMap<String, Triple<Long, Long, Boolean>>()
+        for (part in keys.chunked(500)) readableDatabase.rawQuery("SELECT key,pos,dur,seen FROM state WHERE key IN (${part.joinToString(",") { "?" }})", part.toTypedArray())
+            .map { out[it.getString(0)] = Triple(it.getLong(1), it.getLong(2), it.getInt(3) == 1) }
+        return out
+    }
+
+    /** When each episode was last watched. */
+    fun playedAt(keys: List<String>): Map<String, Long> = keys.chunked(500).flatMap { part ->
+        readableDatabase.rawQuery("SELECT key,played FROM state WHERE played>0 AND key IN (${marks(part)})", part.toTypedArray()).map { it.getString(0) to it.getLong(1) }
+    }.toMap()
+
+    fun state(key: String): Triple<Long, Long, Boolean> = family(key).let { all -> readableDatabase.rawQuery(
+        "SELECT pos,dur,seen FROM state WHERE key IN (${marks(all)}) ORDER BY played DESC", all.toTypedArray()
+    ).map { Triple(it.getLong(0), it.getLong(1), it.getInt(2) == 1) }.firstOrNull() ?: Triple(0L, 0L, false) }
+
+    private fun ensure(db: SQLiteDatabase, key: String) =
+        db.execSQL("INSERT OR IGNORE INTO state(key) VALUES(?)", arrayOf(key))
+
+    fun favourites(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM state WHERE fav>0", null).map { it.getInt(0) }.first()
+
+    /** Stores the moment of adding, because the order depends on it; older entries have 1 and stand at the end. */
+    fun setFavourite(key: String, fav: Boolean) {
+        val db = writableDatabase
+        ensure(db, key)
+        if (fav) db.execSQL("UPDATE state SET fav=? WHERE key=?", arrayOf<Any>(System.currentTimeMillis(), key))
+        else family(key).let { all -> db.execSQL("UPDATE state SET fav=0 WHERE key IN (${marks(all)})", all.toTypedArray()) }
+    }
+
+    /** "To watch": works like favourites, by key and shared by all versions. */
+    fun setWatch(key: String, on: Boolean) {
+        val db = writableDatabase
+        ensure(db, key)
+        if (on) db.execSQL("UPDATE state SET watch=? WHERE key=?", arrayOf<Any>(System.currentTimeMillis(), key))
+        else family(key).let { all -> db.execSQL("UPDATE state SET watch=0 WHERE key IN (${marks(all)})", all.toTypedArray()) }
+    }
+
+    private fun isWatch(key: String) = family(key).let { all ->
+        readableDatabase.rawQuery("SELECT 1 FROM state WHERE watch>0 AND key IN (${marks(all)}) LIMIT 1", all.toTypedArray()).use { it.moveToFirst() } }
+
+    /**
+     * After something is watched to the end, removes [key] from "To watch" and says whether anything was removed. A film goes at once, a series
+     * when all its [episodes] are watched (without specials). A series watched for the second time has them all watched from the start,
+     * so then ([first] = false) only its last episode counts, that is [ended].
+     */
+    fun dropWatched(key: String, ended: String = key, episodes: List<String>? = null, first: Boolean = true): Boolean {
+        if (!isWatch(key)) return false
+        if (episodes != null) {
+            if (episodes.isEmpty() || !first && ended != episodes.last()) return false
+            val seen = states(episodes)
+            if (episodes.any { seen[it]?.third != true }) return false
+        }
+        setWatch(key, false)
+        return true
+    }
+
+    fun markPlayed(key: String) {
+        val db = writableDatabase
+        ensure(db, key)
+        db.execSQL("UPDATE state SET played=? WHERE key=?", arrayOf<Any>(System.currentTimeMillis(), key))
+        val cat = db.rawQuery("SELECT c.kind,c.raw FROM item i JOIN category c ON c.id=i.cat WHERE i.key=? LIMIT 1", arrayOf(key))
+            .map { arrayOf<Any>(it.getInt(0), it.getString(1)) }.firstOrNull() ?: return
+        db.execSQL("INSERT OR IGNORE INTO usage(kind,raw,n) VALUES(?,?,0)", cat)
+        db.execSQL("UPDATE usage SET n=n+1 WHERE kind=? AND raw=?", cat)
+    }
+
+    /** Null when it is not the end yet; after watching to the end says whether it was the first time. [undo] removes the mark when the film was rewound before the threshold. */
+    fun saveProgress(key: String, pos: Long, dur: Long, undo: Boolean = false): Boolean? {
+        val db = writableDatabase
+        ensure(db, key)
+        val done = pl.szybkatv.core.Seek.done(pos, dur)
+        val before = done && states(listOf(key))[key]?.third == true
+        db.execSQL(
+            "UPDATE state SET pos=?,dur=?,seen=${if (undo && !done) "MIN" else "MAX"}(seen,?) WHERE key=?",
+            arrayOf<Any>(if (done) 0 else pos, dur, if (done) 1 else 0, key)
+        )
+        return if (done) !before else null
+    }
+
+    /** Progress of the last episode of a series; does not mark the series as watched. */
+    fun saveShowProgress(key: String, pos: Long, dur: Long) {
+        val db = writableDatabase
+        ensure(db, key)
+        db.execSQL("UPDATE state SET pos=?,dur=? WHERE key=?", arrayOf<Any>(pos, dur, key))
+    }
+
+    fun hideCategory(id: Long) {
+        val db = writableDatabase
+        db.execSQL("INSERT OR IGNORE INTO hidden(source,kind,raw) SELECT source,kind,raw FROM category WHERE id=$id")
+        db.execSQL("UPDATE category SET hidden=1 WHERE id=$id")
+    }
+
+    fun hiddenCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM hidden", null).map { it.getInt(0) }.first()
+
+    fun unhideAll() {
+        writableDatabase.execSQL("DELETE FROM hidden")
+        writableDatabase.execSQL("UPDATE category SET hidden=0")
+    }
+
+    inline fun <T> Cursor.map(f: (Cursor) -> T): List<T> = use {
+        val out = ArrayList<T>(it.count)
+        while (it.moveToNext()) out += f(it)
+        out
+    }
+
+    companion object {
+        val SCHEMA = listOf(
+            "CREATE TABLE source(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,xtream INTEGER NOT NULL,url TEXT NOT NULL,user TEXT NOT NULL,pass TEXT NOT NULL,ua TEXT NOT NULL,updated INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE category(id INTEGER PRIMARY KEY,source INTEGER NOT NULL,kind INTEGER NOT NULL,raw TEXT NOT NULL,name TEXT NOT NULL,adult INTEGER NOT NULL,hidden INTEGER NOT NULL)",
+            "CREATE TABLE hidden(source INTEGER NOT NULL,kind INTEGER NOT NULL,raw TEXT NOT NULL,PRIMARY KEY(source,kind,raw))",
+            "CREATE TABLE item(id INTEGER PRIMARY KEY,source INTEGER NOT NULL,kind INTEGER NOT NULL,cat INTEGER NOT NULL,name TEXT NOT NULL,norm TEXT NOT NULL,region TEXT NOT NULL,quality INTEGER NOT NULL,year INTEGER NOT NULL,rating REAL NOT NULL,added INTEGER NOT NULL,neweps INTEGER NOT NULL,logo TEXT NOT NULL,url TEXT NOT NULL,ext TEXT NOT NULL,key TEXT NOT NULL,ua TEXT NOT NULL,ref TEXT NOT NULL,alt TEXT NOT NULL,epg TEXT NOT NULL,raw TEXT NOT NULL,tmdb INTEGER NOT NULL)",
+            "CREATE INDEX item_browse ON item(kind,cat,region,quality)",
+            "CREATE INDEX item_key ON item(key)",
+            "CREATE TABLE episode(id INTEGER PRIMARY KEY,source INTEGER NOT NULL,show INTEGER NOT NULL,season INTEGER NOT NULL,number INTEGER NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL,key TEXT NOT NULL,ua TEXT NOT NULL,ref TEXT NOT NULL)",
+            "CREATE INDEX episode_show ON episode(show,season,number)",
+            "CREATE TABLE state(key TEXT PRIMARY KEY,fav INTEGER NOT NULL DEFAULT 0,played INTEGER NOT NULL DEFAULT 0,pos INTEGER NOT NULL DEFAULT 0,dur INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0,watch INTEGER NOT NULL DEFAULT 0)",
+            "CREATE INDEX item_added ON item(added)",
+            "CREATE VIRTUAL TABLE fts USING fts4(norm)",
+            // List of words in the index, from which the typo dictionary is built.
+            "CREATE VIRTUAL TABLE terms USING fts4aux(fts)",
+            // How many times something was started from a category; by name, because identifiers change on refresh.
+            "CREATE TABLE usage(kind INTEGER NOT NULL,raw TEXT NOT NULL,n INTEGER NOT NULL,PRIMARY KEY(kind,raw))",
+            // When a playlist item appeared for the first time; 0 is the first import.
+            "CREATE TABLE firstseen(hash INTEGER PRIMARY KEY,source INTEGER NOT NULL,at INTEGER NOT NULL)",
+            "CREATE TABLE guide(key TEXT NOT NULL,src INTEGER NOT NULL,channel TEXT NOT NULL,PRIMARY KEY(key,src))",
+            "CREATE TABLE programme(src INTEGER NOT NULL,channel TEXT NOT NULL,start INTEGER NOT NULL,stop INTEGER NOT NULL,title TEXT NOT NULL,descr TEXT NOT NULL)",
+            "CREATE INDEX programme_at ON programme(src,channel,start)",
+            "CREATE TABLE guideurl(source INTEGER NOT NULL,url TEXT NOT NULL,PRIMARY KEY(source,url))",
+            // Versions of the same thing (only groups of at least two) and the version chosen manually.
+            "CREATE TABLE version(item INTEGER PRIMARY KEY,grp TEXT NOT NULL,rank INTEGER NOT NULL)",
+            "CREATE TABLE choice(grp TEXT PRIMARY KEY,key TEXT NOT NULL)",
+            "CREATE TABLE showlast(key TEXT PRIMARY KEY,last TEXT NOT NULL)",
+            // Descriptions and cast of items somebody has already looked at on screen.
+            "CREATE TABLE meta(key TEXT PRIMARY KEY,plot TEXT NOT NULL,line TEXT NOT NULL,people TEXT NOT NULL,peoplefold TEXT NOT NULL,poster TEXT NOT NULL,at INTEGER NOT NULL)",
+        )
+    }
+}

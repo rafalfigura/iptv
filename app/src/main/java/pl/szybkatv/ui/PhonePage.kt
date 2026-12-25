@@ -1,0 +1,279 @@
+package pl.szybkatv.ui
+
+import pl.szybkatv.App
+import pl.szybkatv.core.Kind
+import pl.szybkatv.data.Accounts
+import pl.szybkatv.data.Category
+import pl.szybkatv.data.Draft
+import pl.szybkatv.data.PhoneServer
+import pl.szybkatv.data.Query
+import pl.szybkatv.data.RowEdit
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+
+/** The page on the phone: the same sections and items as on the TV. Never sends back stored passwords, logins or addresses. */
+class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
+    /** The TV screen; called on the main thread. */
+    interface Tv {
+        /** Asks on the TV; false when another question is already waiting there. */
+        fun ask(q: Ask, yes: () -> Unit, no: () -> Unit): Boolean
+        fun changed(text: String)
+        fun install()
+    }
+
+    private val options = Options(app)
+    private var read = 0L
+    private var version = -1
+    @Volatile private var notice = ""
+    @Volatile private var noticed = 0L
+    /** Waits for an answer on the TV or for the account server. */
+    @Volatile private var waits = ""
+
+    private fun say(text: String) { notice = text; noticed = System.currentTimeMillis() }
+
+    /** Settings and screens live on the main thread. */
+    private fun <T> main(block: () -> T): T { val f = FutureTask(block); app.ui { f.run() }; return f.get(8, TimeUnit.SECONDS) }
+
+    /** Waits for the database write, so that the refreshed page already shows the new state. */
+    private fun write(block: () -> Unit) {
+        val f = FutureTask({ block() }, true)
+        app.write { f.run() }
+        try { f.get(4, TimeUnit.SECONDS); main { app.changed() } } catch (e: java.util.concurrent.TimeoutException) { say("Zapisze się po odświeżeniu listy"); app.write { app.ui { app.changed() } } }
+    }
+
+    @Synchronized private fun load(force: Boolean = false) {
+        if (!force && version == app.dataVersion && System.currentTimeMillis() - read < 10_000) return
+        version = app.dataVersion; read = System.currentTimeMillis()
+        options.facts = options.read()
+    }
+
+    // ---------- Actions ----------
+
+    override fun post(path: String, form: Map<String, List<String>>): String? {
+        val f = form.mapValues { it.value.first() }
+        when (path) {
+            "/set" -> set(f["id"].orEmpty(), form)
+            "/rows" -> rows(f)
+            "/category" -> category(f)
+            "/account" -> if (!account(f)) return "/account?id=${number(f["id"])}"
+            else -> return null
+        }
+        load(force = true)
+        return f["b"]?.takeIf { BACK.matches(it) } ?: "/"
+    }
+
+    private fun set(id: String, form: Map<String, List<String>>) {
+        load()
+        val o = main { options.find(id) }?.takeIf { it.id.isNotEmpty() && !it.tvOnly && it.type in SETTABLE } ?: return say("Nie ma takiego ustawienia")
+        val v = form["v"].orEmpty()
+        val value = when (o.type) {
+            Option.Type.SWITCH -> if ("1" in v) "1" else "0"
+            Option.Type.MULTI -> main { o.choices() }.map { it.first }.filter { it in v }.joinToString(",")
+            Option.Type.TEXT, Option.Type.SECRET -> if ("clear" in form) "" else v.firstOrNull().orEmpty().ifBlank { return say("Nic nie wpisano") }
+            else -> v.firstOrNull().orEmpty()
+        }
+        val q = o.ask?.invoke() ?: return main { apply(o, value) }
+        confirm(q) { if (o.id == Options.INSTALL) tv.install() else apply(o, value) }
+    }
+
+    private fun apply(o: Option, value: String) {
+        val text = o.set(value)
+        say(text.ifEmpty { if (o.type == Option.Type.BUTTON || o.type == Option.Type.ACTION) "Zrobione" else "Zapisano" })
+        // On the TV only the name and the choice, never the typed text.
+        tv.changed(o.name + if (o.type == Option.Type.SWITCH || o.type == Option.Type.CHOICE || o.type == Option.Type.MULTI) ": ${o.value()}" else "")
+    }
+
+    private fun confirm(q: Ask, yes: () -> Unit) = main {
+        if (tv.ask(q, { waits = ""; yes() }, { waits = ""; say("Anulowane na telewizorze") })) { waits = "Potwierdź na telewizorze: ${q.title}"; notice = "" }
+        else say("Najpierw odpowiedz na pytanie na telewizorze")
+    }
+
+    /** false: something is missing, so the form stays on screen. */
+    private fun account(f: Map<String, String>): Boolean {
+        val id = number(f["id"])
+        val was = if (id == 0L) null else app.db.source(id) ?: run { say("Tego konta już nie ma"); return true }
+        fun kept(name: String, old: String?) = f[name].orEmpty().trim().ifEmpty { old.orEmpty() }
+        val d = Draft(kept("name", was?.name), kept("url", was?.url), kept("user", was?.user), kept("pass", was?.pass), kept("agent", was?.userAgent))
+        d.missing().let { if (it.isNotEmpty()) { say(it); return false } }
+        confirm(Ask(if (was == null) "Dodać konto wpisane na telefonie?" else "Zapisać zmiany konta z telefonu?", "Dane zapiszą się dopiero wtedy, gdy serwer je przyjmie.", "Zapisz")) {
+            waits = "Sprawdzam konto na serwerze"
+            Accounts.save(app, was, d) { error -> waits = ""; say(error.ifEmpty { "Konto zapisane, lista się wczytuje" }); tv.changed(if (error.isEmpty()) "Konto zapisane" else error) }
+        }
+        return true
+    }
+
+    private fun category(f: Map<String, String>) {
+        val kind = kind(f["kind"])
+        val all = app.db.allCategories(kind).map { it.first }
+        val some = if (f["all"] != null) all else all.filter { "${it.id}" == f["id"] && it.name == f["name"] }
+        if (some.isEmpty()) return say("Lista się zmieniła, spróbuj jeszcze raz")
+        val hide = if (f["all"] != null) f["all"] == "hide" else f["v"] != "1"
+        write { app.db.setHidden(some.map(Category::id), hide) }
+        say(if (hide) "Ukryto" else "Pokazano")
+        main { tv.changed("Ukryte kategorie") }
+    }
+
+    private fun rows(f: Map<String, String>) {
+        val type = type(f["type"])
+        val s = app.settings
+        if (f["mode"] != null) { val m = f["mode"]!!.toIntOrNull()?.takeIf { it in OrderActivity.MODES.indices } ?: return; return main { s.setRowMode(type, m); app.changed(); done() } }
+        if (f["do"] == "reset") return main { s.resetRows(type); app.changed(); done() }
+        val list = RowEdit.list(app, type)
+        val at = list.indexOfFirst { it.key == f["key"] }
+        if (at < 0) return say("Lista się zmieniła, spróbuj jeszcze raz")
+        val r = list[at]
+        val to = when (f["do"]) { "up" -> at - 1; "down" -> at + 1; "top" -> 0; "to" -> (f["v"]?.toIntOrNull() ?: return) - 1; else -> -9 }.let { if (it == -9) -9 else it.coerceIn(0, list.size - 1) }
+        when {
+            f["do"] == "pin" -> main { RowEdit.pin(app, type, r.key); done() }
+            f["do"] == "hide" -> { if (r.category == null) main { RowEdit.hide(app, type, r, !r.hidden) } else write { app.db.setHidden(app.db.categoryIds(r.category.kind, r.category.raw), !r.hidden) }; main { done() } }
+            to >= 0 && to != at -> main { RowEdit.save(app, type, list.map { it.key }.toMutableList().apply { add(to, removeAt(at)) }, r.key == pl.szybkatv.core.RowOrder.WATCH); done() }
+        }
+    }
+
+    private fun done() { say("Zapisano"); tv.changed("Rzędy ekranu głównego") }
+
+    // ---------- Pages ----------
+
+    override fun get(path: String, query: Map<String, String>, token: String): String? {
+        load()
+        val s = (query["s"]?.toIntOrNull() ?: 0).coerceIn(0, Options.SECTIONS.size - 1)
+        return when (path) {
+            "/" -> { val back = "/?s=$s"; main { options.resolve { }; page(Options.SECTIONS[s], s, options.section(s).filter { !it.tvOnly }.joinToString("") { draw(it, Form(token, back)) }) } }
+            "/account" -> { val id = number(query["id"]); val was = if (id == 0L) null else app.db.source(id); page(if (was == null) "Dodaj konto" else "Edytuj konto", 0, accountForm(id, was != null, Form(token, "/?s=0"))) }
+            "/rows" -> type(query["type"]).let { t -> val list = RowEdit.list(app, t); main { page("Ułóż rzędy", HOME, rowList(t, list, Form(token, "/rows?type=$t"))) } }
+            "/categories" -> kind(query["kind"]).let { k -> page("Ukryte kategorie", HOME, categoryList(k, app.db.allCategories(k), Form(token, "/categories?kind=$k"))) }
+            else -> null
+        }
+    }
+
+    /** Start of a form: a token against forgery and the return to the same page. */
+    private class Form(val token: String, val back: String) {
+        fun open(action: String, attr: String = "", vararg hidden: Pair<String, String>) = "<form method=post action=$action $attr>" +
+            (listOf("t" to token, "b" to back) + hidden).joinToString("") { (n, v) -> "<input type=hidden name=$n value=\"${esc(v)}\">" }
+    }
+
+    private fun draw(o: Option, f: Form): String {
+        fun open(attr: String = "") = f.open("/set", attr, "id" to o.id)
+        val name = "<span>${esc(o.name)}</span>"
+        val value = o.phone().let { if (it.isEmpty()) "" else "<em>${esc(it)}</em>" }
+        return when (o.type) {
+            Option.Type.HEAD -> "<h2>${esc(o.name)}</h2>"
+            Option.Type.NOTE -> "<p class=note>${esc(o.name)}</p>"
+            Option.Type.INFO, Option.Type.PASSWORD -> "<div class=info>$name$value</div>"
+            Option.Type.SWITCH -> "${open("data-auto")}<label class=row>$name$value<input class=switch type=checkbox name=v value=1${if ("1" in o.chosen()) " checked" else ""}></label></form>"
+            Option.Type.CHOICE -> "${open("data-auto")}<label class=row>$name<select name=v>${o.choices().joinToString("") { (c, t) -> "<option value=\"${esc(c)}\"${if (c in o.chosen()) " selected" else ""}>${esc(t)}</option>" }}</select></label></form>"
+            Option.Type.MULTI -> "<details id=\"${esc(o.id)}\"><summary class=row>$name$value</summary>${open()}" + o.choices().joinToString("") { (c, t) -> "<label class=row><span>${esc(t)}</span><input class=switch type=checkbox name=v value=\"${esc(c)}\"${if (c in o.chosen()) " checked" else ""}></label>" } +
+                "<p class=note>Bez zaznaczenia widać wszystkie.</p><button>Zapisz</button></form></details>"
+            Option.Type.TEXT, Option.Type.SECRET -> "${open("id=\"${esc(o.id)}\" class=card")}<label><div class=info>$name$value</div>${input("v", "Wklej tutaj")}</label><div class=buttons><button>Zapisz</button><button name=clear value=1 data-ask=\"Usunąć?\">Usuń</button></div></form>"
+            Option.Type.ACTION, Option.Type.BUTTON -> "${open()}<button class=row>$name$value</button></form>"
+            Option.Type.LINK -> "<a class=row href=\"${when (o.id) { "rows" -> "/rows?type=${app.settings.type}"; "categories" -> "/categories?kind=0"; else -> "/account?id=${number(o.id.substringAfter(':'))}" }}\">$name$value</a>"
+        }
+    }
+
+    private fun input(name: String, hint: String) = "<input name=$name type=text placeholder=\"${esc(hint)}\" autocomplete=off autocapitalize=none autocorrect=off spellcheck=false maxlength=4000>"
+
+    private fun accountForm(id: Long, edit: Boolean, f: Form): String {
+        val hint = if (edit) "zapisane, puste zostawia bez zmian" else ""
+        return f.open("/account", "class=card", "id" to "$id") + listOf("name" to "Nazwa (dowolna)", "url" to "Adres serwera lub link do listy", "user" to "Login (jeśli dostawca go podał)", "pass" to "Hasło (jeśli dostawca je podał)", "agent" to "User-Agent (tylko gdy dostawca wymaga)")
+            .joinToString("") { (n, t) -> "<label>${esc(t)}${input(n, hint)}</label>" } + "<button>Zapisz</button></form><p class=note>Zapis trzeba jeszcze potwierdzić na telewizorze.</p>"
+    }
+
+    private fun rowList(type: Int, list: List<pl.szybkatv.data.Home.Entry>, f: Form): String {
+        val pins = app.settings.rowPins(type); val mode = app.settings.rowMode(type)
+        fun one(key: String, act: String, text: String, title: String) = "${f.open("/rows", "", "type" to "$type", "key" to key, "do" to act)}<button aria-label=\"${esc(title)}\">$text</button></form>"
+        return tabs(OrderActivity.TYPES.map { (k, n) -> Triple("/rows?type=$k", n, k == type) }) +
+            "${f.open("/rows", "data-auto", "type" to "$type")}<label class=row><span>Kolejność rzędów</span><select name=mode>${OrderActivity.MODES.withIndex().joinToString("") { (n, t) -> "<option value=$n${if (n == mode) " selected" else ""}>${esc(t)}</option>" }}</select></label></form>" +
+            list.withIndex().joinToString("") { (n, r) ->
+                "<div class=\"card line${if (r.hidden) " off" else ""}\" data-n=\"${esc(r.name.lowercase())}\"><div class=info><span>${esc(if (r.count > 0) "${r.name} (${r.count})" else r.name)}</span><em>${listOf(if (r.hidden) "ukryty" else "", if (r.key in pins) "przypięty" else "").filter { it.isNotEmpty() }.joinToString(" · ")}</em></div><div class=buttons>" +
+                    "${f.open("/rows", "data-auto", "type" to "$type", "key" to r.key, "do" to "to")}<input type=number inputmode=numeric aria-label=Miejsce name=v min=1 max=${list.size} value=${n + 1}></form>" +
+                    one(r.key, "up", "↑", "Wyżej") + one(r.key, "down", "↓", "Niżej") + one(r.key, "top", "⤒", "Na samą górę") + one(r.key, "pin", if (r.key in pins) "Odepnij" else "Przypnij", "Przypnij") + one(r.key, "hide", if (r.hidden) "Pokaż" else "Ukryj", "Ukryj albo pokaż") + "</div></div>"
+            } + "${f.open("/rows", "data-ask=\"Przywrócić domyślną kolejność? Twoje ułożenie i przypięte rzędy znikną.\"", "type" to "$type", "do" to "reset")}<button class=row>Przywróć domyślną kolejność</button></form>"
+    }
+
+    private fun categoryList(kind: Int, all: List<Pair<Category, Boolean>>, f: Form): String {
+        fun every(act: String, text: String) = "${f.open("/category", "data-ask=\"$text?\"", "kind" to "$kind", "all" to act)}<button>$text</button></form>"
+        return tabs(KINDS.map { (k, n) -> Triple("/categories?kind=$k", n, k == kind) }) + "<div class=buttons>${every("hide", "Ukryj wszystkie")}${every("show", "Pokaż wszystkie")}</div><p class=note>Włączona kategoria jest widoczna.</p>" +
+            all.joinToString("") { (c, hidden) -> "<div data-n=\"${esc(c.name.lowercase())}\">${f.open("/category", "data-auto", "kind" to "$kind", "id" to "${c.id}", "name" to c.name)}<label class=row><span>${esc(c.name)} (${c.count})</span><em>${if (hidden) "ukryta" else ""}</em><input class=switch type=checkbox name=v value=1${if (hidden) "" else " checked"}></label></form></div>" }
+    }
+
+    private fun tabs(all: List<Triple<String, String, Boolean>>) = "<div class=tabs>${all.joinToString("") { (to, name, on) -> "<a href=\"$to\"${if (on) " class=on" else ""}>${esc(name)}</a>" }}</div>"
+
+    private fun page(title: String, section: Int, body: String): String {
+        val text = waits.ifEmpty { if (System.currentTimeMillis() - noticed < 8_000) notice else "" }
+        return html(title, "<nav>${Options.SECTIONS.withIndex().joinToString("") { (n, t) -> "<a href=\"/?s=$n\"${if (n == section) " class=on" else ""}>${esc(t)}</a>" }}</nav>" +
+            (if ("data-n=" in body) "<input id=q type=search placeholder=Szukaj autocomplete=off>" else "") +
+            "<main><h1>${esc(title)}</h1><p id=n role=status${if (waits.isNotEmpty()) " class=wait" else ""}>${esc(text)}</p>$body</main>")
+    }
+
+    override fun door(secret: String, message: String) = html("Połącz z telewizorem", "<main><h1>Szybka TV</h1><p id=n role=status>${esc(message)}</p>" +
+        if (secret.isNotEmpty()) "<form method=post action=/join data-plain id=join><input type=hidden name=k value=\"${esc(secret)}\"><button>Połącz z telewizorem</button></form></main>"
+        else "<form method=post action=/join data-plain class=card><label>Kod z ekranu telewizora<input name=code inputmode=numeric maxlength=7 autocomplete=off></label><button>Połącz</button></form></main>")
+
+    private fun html(title: String, body: String) = "<!doctype html><html lang=pl><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>${esc(title)}</title><link rel=stylesheet href=/a.css><script src=/a.js defer></script></head><body>$body</body></html>"
+
+    override fun file(path: String) = when (path) { "/a.css" -> "text/css" to CSS; "/a.js" -> "text/javascript" to JS; else -> null }
+
+    private fun number(v: String?) = v?.toLongOrNull() ?: 0L
+    private fun kind(v: String?) = v?.toIntOrNull()?.takeIf { k -> KINDS.any { it.first == k } } ?: Kind.LIVE
+    private fun type(v: String?) = v?.toIntOrNull()?.takeIf { k -> OrderActivity.TYPES.any { it.first == k } } ?: Query.ANY
+
+    companion object {
+        private val HOME = Options.SECTIONS.indexOf("Ekran główny")
+        private val KINDS = listOf(Kind.LIVE to "TV", Kind.MOVIE to "Filmy", Kind.SERIES to "Seriale")
+        private val BACK = Regex("/[a-z]*(\\?[a-z]+=-?\\d+)?")
+        private val SETTABLE = setOf(Option.Type.SWITCH, Option.Type.CHOICE, Option.Type.MULTI, Option.Type.TEXT, Option.Type.SECRET, Option.Type.ACTION, Option.Type.BUTTON)
+
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+        private const val CSS = """*{box-sizing:border-box}body{margin:0;background:#0e1116;color:#f2f5fa;font:16px system-ui,sans-serif}
+nav,.tabs{display:flex;gap:6px;overflow-x:auto;padding:10px 12px}nav{position:sticky;top:0;background:#0e1116;z-index:1}
+nav a,.tabs a{white-space:nowrap;padding:10px 14px;border-radius:8px;background:#222936;color:#f2f5fa;text-decoration:none}a.on{background:#35507c}.tabs{padding:0 0 10px}
+main{max-width:640px;margin:auto;padding:4px 12px 60px}h1{font-size:21px}h2{font-size:12px;text-transform:uppercase;color:#9aa6b8;margin:22px 4px 6px}
+form{margin:0}.row,.info{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 14px}.info{min-height:36px;padding:4px 14px}
+.row{background:#222936;border:0;border-radius:8px;margin:0 0 6px;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+span{flex:1;overflow-wrap:anywhere}em{font-style:normal;color:#b4becd;text-align:right;overflow-wrap:anywhere}.note{color:#9aa6b8;font-size:14px;padding:0 14px}
+.card{background:#171c24;border-radius:8px;padding:10px;margin:0 0 8px;display:block}.card label{display:block;color:#b4becd;margin-bottom:10px}.off span{color:#7d8798}
+input:not([type=checkbox]),select{background:#0e1116;color:#f2f5fa;border:1px solid #4a5568;border-radius:8px;padding:12px;font:inherit;max-width:100%}.card label input,#q{width:100%;margin-top:4px}#q{display:block;max-width:616px;margin:0 auto 8px}
+input[type=number]{width:74px;padding:9px}button:not(.row){background:#35507c;color:#fff;border:0;border-radius:8px;padding:12px 16px;font:inherit;min-width:46px}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.line .buttons{margin:6px 0 0}.switch{appearance:none;width:50px;height:28px;border-radius:14px;background:#4a5568;position:relative;margin:0;flex:none}
+.switch:checked{background:#6aa6ff}.switch::after{content:"";position:absolute;width:22px;height:22px;border-radius:11px;background:#fff;top:3px;left:3px}.switch:checked::after{left:25px}
+#n{min-height:20px;color:#6aa6ff;margin:6px 4px}#n.wait{background:#3a2f14;color:#ffd479;padding:12px;border-radius:8px}:focus-visible{outline:2px solid #f2f5fa;outline-offset:2px}"""
+
+        private const val JS = """'use strict';
+let busy=0;
+const here=()=>location.pathname+location.search;
+const main=()=>document.querySelector('main');
+function filter(){const q=document.getElementById('q');if(q)document.querySelectorAll('[data-n]').forEach(e=>e.hidden=!e.dataset.n.includes(q.value.trim().toLowerCase()))}
+async function load(url,opt){
+  busy++;
+  try{
+    const r=await fetch(url,opt),to=new URL(r.url);
+    if(!r.ok){location.reload();return}
+    if(to.pathname+to.search!==here()){location.href=to.href;return}
+    const m=new DOMParser().parseFromString(await r.text(),'text/html').querySelector('main');
+    const open=[...document.querySelectorAll('details[open]')].map(d=>d.id);
+    main().replaceWith(m);
+    open.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});
+    filter();
+  }catch(e){const n=document.getElementById('n');if(n)n.textContent='Telewizor nie odpowiada. Sprawdź, czy ekran z kodem jest otwarty.'}
+  finally{busy--}
+}
+function send(f,b){
+  const q=(b&&b.dataset.ask)||f.dataset.ask;
+  if(q&&!confirm(q))return;
+  const d=new URLSearchParams(new FormData(f));
+  if(b&&b.name)d.append(b.name,b.value);
+  load(f.action,{method:'POST',body:d});
+}
+document.addEventListener('submit',e=>{if('plain' in e.target.dataset)return;e.preventDefault();send(e.target,e.submitter)});
+document.addEventListener('change',e=>{const f=e.target.closest('form[data-auto]');if(f)send(f)});
+document.addEventListener('input',e=>{if(e.target.id==='q')filter()});
+setInterval(()=>{const a=document.activeElement;
+  if(!document.querySelector('nav')||busy||document.hidden||document.querySelector('details[open]')||(a&&/INPUT|SELECT/.test(a.tagName)&&a.type!=='checkbox'&&a.id!=='q')||[...document.querySelectorAll('main input[type=text]')].some(i=>i.value))return;
+  load(here(),{headers:{'X-Poll':'1'}})},4000);
+const on=document.querySelector('nav .on');if(on)on.parentNode.scrollLeft=on.offsetLeft-60;
+const j=document.getElementById('join');if(j)j.submit();
+const o=location.hash&&document.getElementById(location.hash.slice(1));if(o)o.scrollIntoView();
+"""
+    }
+}

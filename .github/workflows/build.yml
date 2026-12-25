@@ -1,0 +1,114 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version number is based on the commit count
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Run the unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+  release:
+    name: Release
+    needs: test
+    # Releases stay off until the repository variable RELEASES_ENABLED is set to "true".
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.RELEASES_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: release
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      # Public fingerprint of the signing certificate. Installed copies only accept updates signed with it.
+      CERTIFICATE: 135db5f4dcb70b18cd185d2bc60df4f4af696c9c1bcdd619cd2c7702d245a743
+      PACKAGE: pl.szybkatv
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Check the version number
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(./gradlew --no-daemon -q :app:printVersionCode | tail -n 1)
+          [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::Unexpected version number"; exit 1; }
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' | sed -nE 's/^v([0-9]+)$/\1/p' | sort -n | tail -n 1)
+          if [ "$code" = "${last:-0}" ]; then
+            echo "::notice::v$code already exists, nothing to publish"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "$code" -lt "${last:-0}" ]; then
+            echo "::error::Version $code is lower than the last release v$last"
+            exit 1
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and sign
+        if: steps.version.outputs.publish == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          export RELEASE_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$RELEASE_KEYSTORE"' EXIT
+          (umask 077; printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RELEASE_KEYSTORE")
+          unset KEYSTORE_BASE64
+          ./gradlew --no-daemon assembleRelease
+      - name: Verify the APK
+        if: steps.version.outputs.publish == 'true'
+        env:
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          signed=$("$tools/apksigner" verify --print-certs "$apk" | sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort -u)
+          [ "$signed" = "$CERTIFICATE" ] || { echo "::error::Wrong signing certificate"; exit 1; }
+          "$tools/aapt2" dump badging "$apk" | head -n 1 | grep -F "package: name='$PACKAGE' versionCode='$CODE' " || { echo "::error::Wrong package or version"; exit 1; }
+          cp "$apk" "$RUNNER_TEMP/szybka-tv.apk"
+          cd "$RUNNER_TEMP" && sha256sum szybka-tv.apk > szybka-tv.apk.sha256
+      - name: Publish the release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          gh release create "v$CODE" "$RUNNER_TEMP/szybka-tv.apk" "$RUNNER_TEMP/szybka-tv.apk.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Szybka TV v$CODE" \
+            --notes "Automatic build of $GITHUB_SHA. The app downloads and offers this version by itself."
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"

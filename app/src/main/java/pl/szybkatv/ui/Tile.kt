@@ -1,0 +1,267 @@
+package pl.szybkatv.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import pl.szybkatv.App
+import pl.szybkatv.R
+import pl.szybkatv.core.Kind
+import pl.szybkatv.core.Quality
+import pl.szybkatv.core.Seek
+import pl.szybkatv.data.Item
+import pl.szybkatv.data.Programme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+val KIND_LABEL = arrayOf("TV", "FILM", "SERIAL")
+
+private val HOUR = SimpleDateFormat("HH:mm", Locale.ROOT)
+/** Main thread only. */
+fun hour(at: Long): String = HOUR.format(Date(at))
+fun hours(p: Programme) = "${hour(p.start)}–${hour(p.end)}"
+
+/** A picture with a replacement tile: the name on a colour until there is a cover. */
+@SuppressLint("ViewConstructor")
+class Cover(private val app: App, context: Context, private val w: Int, private val h: Int, size: Float = 12f) : FrameLayout(context) {
+    private inner class Picture(context: Context) : ImageView(context) {
+        override fun setImageBitmap(bm: Bitmap?) { super.setImageBitmap(bm); /* the title does not show through from under the logo */ stand.visible(bm == null) }
+    }
+    private val stand = context.label(size = size, lines = 4, bold = true).apply { gravity = Gravity.CENTER; setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4)) }
+    private val picture = Picture(context)
+
+    init {
+        addView(stand, LayoutParams(MATCH, MATCH)); addView(picture, LayoutParams(MATCH, MATCH))
+    }
+
+    fun bind(i: Item?) {
+        stand.text = i?.name.orEmpty()
+        stand.setBackgroundColor(CARD)
+        val live = i?.kind == Kind.LIVE
+        val pad = if (live) context.dp(3) else 0
+        picture.scaleType = if (live) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        picture.setPadding(pad, pad, pad, pad)
+        app.images.load(picture, i?.cover.orEmpty(), w, h, i?.tmdb.orEmpty())
+    }
+}
+
+/** Tile shape: how many in a row and the height in dp including the frame. */
+enum class Look(val columns: Int, val height: Int) { RECENT(5, 100), TODAY(5, 100), POSTER(8, 199), CHANNEL(6, 100) }
+
+/**
+ * One tile for all screens. With a picture: the picture on the whole field. Without one: a calm dark field with a big title.
+ * A channel: the same field with the logo in the middle. Only a small icon in the corner shows the type. It draws itself, and everything costly is made when an item is bound or in the background.
+ */
+@SuppressLint("ViewConstructor")
+class Tile(private val app: App, context: Context, private val look: Look, width: Int, private val frame: Boolean = true, private val icon: Boolean = true) : View(context), Images.Canvas {
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private val gap = context.dp(4).toFloat()
+    private val radius = dp(8f)
+    private val pad = dp(8f)
+    private val box = RectF(gap, gap, width - gap, context.dp(look.height) - gap)
+    private val poster = look == Look.POSTER
+    /** The picture field: on a poster without the space for the caption, on a wide tile all of it. */
+    private val pictureW = (width - 2 * gap).toInt()
+    private val pictureH = if (poster) context.dp(153) else box.height().toInt()
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val copy = Paint()
+    private val small = text(if (poster) 12f else 12.5f, bold = !poster)
+    private val tiny = text(11f, bold = false)
+    private val large = text(if (poster) 15f else 14.5f, bold = true)
+    private val part = RectF()
+
+    private var item: Item? = null
+    private var picture: Bitmap? = null
+    private var name = ""
+    private var info = ""
+    private var title: StaticLayout? = null
+    private var done = 0f
+    /** The episode playing right now: has a coloured frame also without focus. */
+    var current = false
+        set(on) { if (field != on) { field = on; invalidate() } }
+
+    init { isFocusable = frame; isClickable = frame }
+
+    private fun text(size: Float, bold: Boolean) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, resources.displayMetrics)
+        color = Color.WHITE
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    override fun show(b: Bitmap?) { if (picture !== b) { picture = b; layoutTitle(); invalidate() } }
+
+    /** The big title is needed only without a picture, and its layout is the most expensive part of binding. */
+    private fun layoutTitle() {
+        val full = item?.name.orEmpty()
+        if (picture != null || title?.text?.toString() == full) return
+        title = StaticLayout.Builder.obtain(full, 0, full.length, large, (box.width() - 2 * if (poster) pad else dp(27f)).toInt())
+            .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).build()
+    }
+
+    /** The picture this tile would show for [i]. */
+    fun art(i: Item) = if (i.kind == Kind.LIVE) Images.Art(i.pictures(false), Images.Style.LOGO, (box.width() * 0.63f).toInt(), (box.height() * 0.48f).toInt())
+        else Images.Art(i.pictures(!poster), if (poster) Images.Style.POSTER else Images.Style.WIDE, pictureW, pictureH)
+
+    /** [note] replaces the ordinary line of details. */
+    fun bind(i: Item?, now: Programme? = null, note: String? = null) {
+        item = i
+        val live = i?.kind == Kind.LIVE
+        val full = i?.name.orEmpty()
+        val more = when {
+            i == null -> ""
+            live -> now?.let { "${it.title}  ·  ${hours(it)}" } ?: note ?: "Brak programu"
+            else -> note ?: meta(i)
+        }
+        done = if (i == null) 0f else if (live) now?.part(System.currentTimeMillis()) ?: 0f else if (i.pos > 0 && i.dur > 0) i.pos.toFloat() / i.dur else 0f
+        val room = box.width() - 2 * if (poster) dp(2f) else pad
+        name = TextUtils.ellipsize(full, small, room, TextUtils.TruncateAt.END).toString()
+        // Hours only in full: cut in half they say nothing.
+        val fits = if (live && now != null && tiny.measureText(more) > room) now.title else more
+        info = TextUtils.ellipsize(fits, tiny, room, TextUtils.TruncateAt.END).toString()
+        contentDescription = if (i == null) "…" else listOf(KIND_LABEL[i.kind], full, more).filter { it.isNotEmpty() }.joinToString(", ")
+        if (i == null) { app.images.forget(this); show(null) } else app.images.art(this, art(i))
+        layoutTitle()
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val i = item
+        val p = picture
+        if (i == null) { fill.color = CARD; c.drawRoundRect(box, radius, radius, fill) }
+        else if (i.kind == Kind.LIVE || p == null) plain(c, i, p)
+        else if (poster) {
+            c.drawBitmap(p, box.left, box.top, copy)
+            icon(c, i.kind)
+            bar(c, box.left + dp(4f), box.top + pictureH - dp(8f), box.right - dp(4f))
+            tiny.color = DIM
+            val y = box.top + pictureH + dp(3f) - small.fontMetrics(0)
+            c.drawText(name, box.left + dp(2f), y, small)
+            c.drawText(info, box.left + dp(2f), y + dp(14f), tiny)
+        } else {
+            c.drawBitmap(p, box.left, box.top, copy)
+            icon(c, i.kind)
+            tiny.color = Color.WHITE
+            foot(c, name)
+        }
+        if (current) {
+            line.strokeWidth = dp(3f); line.color = ACCENT
+            part.set(box); part.inset(dp(1.5f), dp(1.5f))
+            c.drawRoundRect(part, radius, radius, line)
+        }
+        if (isFocused || !frame && isSelected) {
+            line.strokeWidth = dp(2f); line.color = BG
+            part.set(box); part.inset(dp(0.5f), dp(0.5f))
+            c.drawRoundRect(part, radius, radius, line)
+            line.strokeWidth = dp(3f); line.color = -1
+            part.set(box); part.inset(-dp(2.5f), -dp(2.5f))
+            c.drawRoundRect(part, radius + dp(2f), radius + dp(2f), line)
+        }
+    }
+
+    /** A dark field; a channel has its logo in the middle, and without a picture there is a big title in the middle. */
+    private fun plain(c: Canvas, i: Item, logo: Bitmap?) {
+        fill.color = CARD
+        c.drawRoundRect(box, radius, radius, fill)
+        icon(c, i.kind)
+        tiny.color = DIM
+        val bottom = foot(c, if (logo != null) name else "")
+        val middle = (box.top + dp(3f) + bottom) / 2
+        if (logo != null) c.drawBitmap(logo, box.centerX() - logo.width / 2f, maxOf(box.top + dp(3f), middle - logo.height / 2f), copy)
+        else title?.let {
+            c.save()
+            c.translate(box.centerX() - it.width / 2f, maxOf(box.top + dp(3f), middle - it.height / 2f))
+            it.draw(c)
+            c.restore()
+        }
+    }
+
+    /** Text and the bar at the bottom edge; returns where they start. */
+    private fun foot(c: Canvas, first: String): Float {
+        var y = box.bottom - dp(6f)
+        if (done > 0f) { y -= dp(4f); bar(c, box.left + pad, y, box.right - pad); y -= dp(2f) }
+        if (info.isNotEmpty()) { c.drawText(info, box.left + pad, y - tiny.fontMetrics(1), tiny); y -= dp(14f) }
+        if (first.isNotEmpty()) { c.drawText(first, box.left + pad, y - small.fontMetrics(1), small); y -= dp(15f) }
+        return y
+    }
+
+    /** Progress on a dark track is visible on the tile and on every photo. */
+    private fun bar(c: Canvas, left: Float, top: Float, right: Float) {
+        if (done <= 0f) return
+        val r = dp(2f)
+        // A dark outline around it: on a white poster the bar alone would disappear.
+        fill.color = 0xB3000000.toInt()
+        part.set(left, top, right, top + dp(4f)); part.inset(-dp(1.5f), -dp(1.5f)); c.drawRoundRect(part, r * 1.7f, r * 1.7f, fill)
+        fill.color = ACCENT
+        part.set(left, top, right, top + dp(4f))
+        part.right = left + maxOf(dp(4f), (right - left) * done.coerceAtMost(1f)); c.drawRoundRect(part, r, r, fill)
+    }
+
+    private fun icon(c: Canvas, kind: Int) {
+        if (!icon) return
+        val x = box.left + dp(5f); val y = box.top + dp(5f)
+        fill.color = 0xB30E1116.toInt()
+        part.set(x, y, x + dp(20f), y + dp(20f)); c.drawRoundRect(part, dp(5f), dp(5f), fill)
+        val d = icons[kind] ?: context.getDrawable(ICON[kind])!!.mutate().also { icons[kind] = it }
+        d.setBounds((x + dp(3.5f)).toInt(), (y + dp(3.5f)).toInt(), (x + dp(16.5f)).toInt(), (y + dp(16.5f)).toInt())
+        d.draw(c)
+    }
+    private val icons = arrayOfNulls<Drawable>(3)
+
+    private val metrics = Paint.FontMetrics()
+    /** 0: top edge of the letters, 1: bottom; without creating objects while drawing. */
+    private fun TextPaint.fontMetrics(which: Int): Float { getFontMetrics(metrics); return if (which == 0) metrics.ascent else metrics.descent }
+
+    override fun onFocusChanged(gain: Boolean, direction: Int, from: Rect?) { super.onFocusChanged(gain, direction, from); if (frame) grow(this, gain) }
+    /** In a grid the grid itself has focus and the tile is only selected. */
+    override fun setSelected(on: Boolean) { val was = isSelected; super.setSelected(on); if (!frame && was != on) { grow(this, on); invalidate() } }
+
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize((box.right + gap).toInt(), w), getDefaultSize((box.bottom + gap).toInt(), h))
+
+    companion object {
+        val ICON = intArrayOf(R.drawable.ic_tv, R.drawable.ic_film, R.drawable.ic_series)
+
+        /** The selected tile is a little bigger and lies above its neighbours. */
+        fun grow(v: View, on: Boolean) {
+            v.translationZ = if (on) 1f else 0f
+            v.animate().scaleX(if (on) 1.035f else 1f).scaleY(if (on) 1.035f else 1f).setDuration(110).start()
+        }
+
+        fun meta(i: Item) = listOf(if (i.year > 0) "${i.year}" else "", Quality.label(i.quality), if (i.fav) "★" else "")
+            .filter { it.isNotEmpty() }.joinToString("  ·  ")
+
+        /** Caption of an interrupted film, a series or a channel. */
+        fun progress(i: Item): String {
+            if (i.kind == Kind.LIVE) return "Na żywo"
+            val left = if (i.dur > i.pos && i.pos > 0) "zostało ${(i.dur - i.pos + 59_999) / 60_000} min" else ""
+            if (i.kind == Kind.SERIES) return listOf(i.episode, left).filter { it.isNotEmpty() }.joinToString("  ·  ").ifEmpty { "Serial" }
+            return if (Seek.canResume(i.pos, i.dur)) "Wznów od ${Seek.time(i.pos)}" else meta(i)
+        }
+
+        fun added(i: Item): String {
+            val day = 24 * 3600_000L
+            val zone = java.util.TimeZone.getDefault()
+            fun date(t: Long) = (t + zone.getOffset(t)) / day
+            val days = date(System.currentTimeMillis()) - date(i.added * 1000)
+            val at = when { days <= 0L -> "dziś"; days == 1L -> "wczoraj"; else -> "$days dni temu" }
+            return if (i.newEpisodes) "nowe odcinki  ·  $at" else "dodano $at"
+        }
+    }
+}

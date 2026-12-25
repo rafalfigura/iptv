@@ -1,0 +1,246 @@
+package pl.szybkatv.ui
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import pl.szybkatv.core.Kind
+import pl.szybkatv.core.People
+import pl.szybkatv.core.Seek
+import pl.szybkatv.data.Hit
+import pl.szybkatv.data.Cast
+import pl.szybkatv.data.Info
+import pl.szybkatv.data.Item
+import pl.szybkatv.data.Person
+import pl.szybkatv.data.Programme
+import pl.szybkatv.data.Query
+import pl.szybkatv.data.Title
+import pl.szybkatv.data.Vpn
+
+/** Results on the left, a preview of the selected one on the right. */
+@SuppressLint("ViewConstructor")
+class SearchPane(private val activity: Activity, private val setText: (Person) -> Unit, private val changed: () -> Unit) : LinearLayout(activity) {
+    private val app = activity.app
+    private val handler = Handler(Looper.getMainLooper())
+    private var request = 0
+    private var hits = emptyList<Hit>()
+    private var items = emptyMap<Long, Item>()
+    private var now = emptyMap<String, Programme>()
+    private var shown: Item? = null
+
+    private val side = context.dp(270)
+    val list = HitGrid(activity, resources.displayMetrics.widthPixels - context.dp(26 + 30 + 12) - side, { Play.click(activity, it, liveIds()) },
+        { i -> Play.menu(activity, i) { new -> if (new != null) replace(new); changed() } }) { previewSoon(it.id) }
+    private val empty = context.label("", 15f, DIM, lines = 3)
+    private val cover = Cover(app, context, context.dp(84), context.dp(122))
+    private val title = context.label(size = 17f, lines = 2, bold = true)
+    private val meta = context.label(size = 12f, color = DIM, lines = 4)
+    private val plot = context.label(size = 12f, color = 0xFFD3DAE5.toInt(), lines = 7)
+    private val buttons = context.row()
+    private val cast = context.row()
+    private val castTitle = context.label("Obsada", 12f, DIM)
+    private val panel: View
+
+    init {
+        setPadding(context.dp(26), context.dp(6), context.dp(30), 0)
+        panel = context.column().apply {
+            background = context.box(PANEL)
+            setPadding(context.dp(14), context.dp(14), context.dp(10), context.dp(10))
+            addView(context.row().apply {
+                gravity = android.view.Gravity.TOP
+                addView(cover, params(context.dp(84), context.dp(122), right = context.dp(12)))
+                addView(context.column(title, meta), params(0, WRAP, 1f))
+            })
+            addView(buttons, params(MATCH, WRAP, top = context.dp(8)))
+            addView(plot, params(MATCH, WRAP, top = context.dp(8)))
+            addView(castTitle, params(MATCH, WRAP, top = context.dp(8)))
+            addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; addView(cast) }, params(MATCH, WRAP))
+        }
+        addView(context.column().apply {
+            addView(empty, params(MATCH, WRAP, left = context.dp(8), top = context.dp(10)))
+            addView(list, params(MATCH, 0, 1f))
+        }, params(0, MATCH, 1f, right = context.dp(12)))
+        addView(panel, params(side, MATCH, bottom = context.dp(14)))
+    }
+
+    var above: () -> View? = { null }
+
+    fun enter(): View? = if (hits.isEmpty()) null else list
+
+    /** The list and the panel side by side: right always goes to the panel buttons, left back to the list. */
+    override fun focusSearch(focused: View, direction: Int): View? {
+        if (list.hasFocus()) return when (direction) {
+            View.FOCUS_RIGHT -> buttons.getChildAt(0) ?: focused
+            View.FOCUS_UP -> above()
+            else -> focused
+        }
+        val next = android.view.FocusFinder.getInstance().findNextFocus(panel as ViewGroup, focused, direction)
+        return next ?: when (direction) { View.FOCUS_LEFT -> list; View.FOCUS_UP -> above(); else -> focused }
+    }
+
+    private fun liveIds() = hits.mapNotNull { items[it.id] }.filter { it.kind == Kind.LIVE }.map { it.id }
+
+    fun cancel() { request++; handler.removeCallbacksAndMessages(null) }
+
+    /** First results from our own database; the internet adds its own later and delays nothing. */
+    fun search(text: String, q: Query, wait: Long) {
+        // A changed text is an ordinary search again, even if someone then types the same name.
+        if (person?.name != text) person = null
+        val who = person
+        // A person from a button: their films and series together, whatever is selected on the bar. Typed text stays within the selected type.
+        val qs = if (who == null) listOf(q) else listOf(q.with(Kind.MOVIE), q.with(Kind.SERIES))
+        val n = ++request
+        handler.removeCallbacksAndMessages(null)
+        handler.postDelayed({
+            app.search {
+                if (n != request) return@search
+                val t = SystemClock.elapsedRealtime()
+                app.finder.prepare(app.dataVersion)
+                val built = SystemClock.elapsedRealtime() - t
+                val found = if (who == null) app.finder.find(text, q) else qs.flatMap { app.finder.more(text, it, who) }
+                Log.i("SzybkaTV", "Szukanie: ${found.size} wyników w ${SystemClock.elapsedRealtime() - t - built} ms, słownik $built ms")
+                publish(n, found) { empty.text = if (who == null) "Nic nie pasuje do „$text”." else "Szukam filmów i seriali z tą osobą…"; empty.visible(found.isEmpty()) }
+                if (who != null) return@search
+                val t2 = SystemClock.elapsedRealtime()
+                val more = app.finder.more(text, q)
+                Log.i("SzybkaTV", "Obsada i program: ${more.size} w ${SystemClock.elapsedRealtime() - t2} ms")
+                add(n, more)
+            }
+        }, wait)
+        if (text.trim().length >= 3) handler.postDelayed({ if (n == request) outside(n, text.trim(), qs, who) }, wait + if (who != null) 0 else 600)
+    }
+
+    /** A person chosen with a button; counts as long as their name is in the field. */
+    var person: Person? = null
+        set(v) { field = v; grab = v != null }
+    /** The selection should move from the search field to the person's first title as soon as it appears. */
+    private var grab = false
+
+    private fun outside(n: Int, text: String, q: List<Query>, who: Person?) = app.net {
+        val left = java.util.concurrent.atomic.AtomicInteger(if (app.settings.wikidata) 2 else 1)
+        fun done() { if (who != null && left.decrementAndGet() == 0) app.search { app.ui { if (n == request && hits.isEmpty()) empty.text = "Na Twoich listach nie ma filmów ani seriali z tą osobą." } } }
+        fun <T> quiet(empty: T, f: () -> T): T = try { f() } catch (e: Vpn.Blocked) { empty }
+        val (titles, people) = if (who != null) Pair(emptyList(), listOf(who)) else quiet(Pair(emptyList(), emptyList())) { app.tmdb.search(text) }
+        val first = people.firstOrNull()
+        // Three sources run in parallel and each shows up as soon as it answers: the playlist is already there, then TMDB and Wikidata.
+        val tmdb = java.util.concurrent.FutureTask { if (first == null || first.id == 0) null else quiet<Cast?>(null) { app.tmdb.person(first.id) } }
+        app.net {
+            tmdb.run()
+            try { tmdb.get()?.let { found(n, it.titles, q) { _ -> "w obsadzie: ${it.name}" } } } finally { done() }
+        }
+        if (app.settings.wikidata) app.net { try {
+            val name = first?.name ?: text
+            val w = quiet<Cast?>(null) { if (first == null && ' ' !in text) null else app.wikidata.person(name, first?.id ?: 0) } ?: return@net
+            val t = try { tmdb.get(12, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null }
+            // Without certainty that it is the same person, only TMDB stays.
+            val sure = if (t != null) People.same(t.who, w.who) else if (first != null && first.id > 0) w.tmdb == first.id else People.fold(w.name) == People.fold(name)
+            Log.i("SzybkaTV", "Filmografia: TMDB ${t?.titles?.size ?: 0}, Wikidata ${w.titles.size}, ta sama osoba: $sure")
+            if (sure) found(n, w.titles, q) { _ -> "w obsadzie: ${t?.name ?: w.name}" }
+        } finally { done() } }
+        val more = if (app.settings.wikidata && who == null) quiet(emptyList()) { app.wikidata.titles(text) } else emptyList()
+        found(n, titles + more, q) { "pasuje tytuł: ${it.names.first()}" }
+    }
+
+    /** Which of these titles are on the playlists. */
+    private fun found(n: Int, titles: List<Title>, q: List<Query>, why: (Title) -> String) {
+        if (titles.isEmpty() || n != request) return
+        app.search {
+            if (n != request) return@search
+            val extra = LinkedHashMap<Long, Hit>()
+            for (t in titles) for (one in q) for (id in app.finder.same(t, one)) if (id !in extra) extra[id] = Hit(id, why(t))
+            add(n, extra.values.toList())
+        }
+    }
+
+    /** Adds results to those already shown. Call on the search thread. */
+    private fun add(n: Int, extra: List<Hit>) {
+        if (extra.isNotEmpty()) app.ui {
+            if (n != request) return@ui
+            val before = hits
+            app.search {
+                val all = app.finder.join(before, extra)
+                if (n == request && all.map { it.id } != before.map { it.id }) publish(n, all) { empty.visible(false) }
+            }
+        }
+    }
+
+    private fun publish(n: Int, found: List<Hit>, then: () -> Unit) {
+        val rows = app.db.itemsInOrder(found.map { it.id })
+        val programmes = app.guide.now(rows.filter { it.kind == Kind.LIVE }.map { it.key })
+        app.ui {
+            if (n != request) return@ui
+            val keep = list.hasFocus()
+            hits = found
+            items = rows.associateBy { it.id }
+            now = programmes
+            fill(keep)
+            panel.visible(hits.isNotEmpty())
+            if (grab && hits.isNotEmpty()) { grab = false; if (activity.currentFocus is android.widget.EditText) list.requestFocus() }
+            then()
+            previewSoon(list.current)
+        }
+    }
+
+    private fun fill(keep: Boolean) = list.show(hits.mapNotNull { items[it.id] }, now, ::note, keep)
+
+    /** Under the title only what the tile does not show: the stopping point or the reason for the hit. The year and the rest are in the preview. */
+    private fun note(i: Item) = if (Seek.canResume(i.pos, i.dur)) "Wznów ${Seek.time(i.pos)}" else why(i.id).ifEmpty { if (i.kind == Kind.LIVE) "Brak programu" else "" }
+    private fun why(id: Long) = hits.firstOrNull { it.id == id }?.why.orEmpty()
+
+    private fun replace(i: Item) { items = items + (i.id to i); fill(true); if (shown?.id == i.id) preview(i, null) }
+
+    // --- preview ---
+
+    private fun previewSoon(id: Long) {
+        handler.removeCallbacksAndMessages(PREVIEW)
+        handler.postAtTime({ items[id]?.let { if (it !== shown) preview(it, null) } }, PREVIEW, SystemClock.uptimeMillis() + 250)
+    }
+
+    private fun preview(i: Item, given: Info?) {
+        shown = i
+        cover.bind(i)
+        title.text = i.name
+        fill(i, given)
+        buttons.removeAllViews()
+        fun add(text: String, act: () -> Unit) = buttons.addView(context.button(text, act).apply { textSize = 12f; setPadding(dp(12), dp(9), dp(12), dp(9)); }, params(WRAP, WRAP, right = dp(6)))
+        when (i.kind) {
+            Kind.LIVE -> { add("Oglądaj") { Play.click(activity, i, liveIds()) }; add("Program TV") { Play.schedule(activity, i) } }
+            Kind.MOVIE -> add(if (Seek.canResume(i.pos, i.dur)) "Wznów / od początku" else "Odtwórz") { Play.click(activity, i) }
+            else -> {
+                add("Odtwórz") { Play.click(activity, i) }
+                add("Odcinki") { activity.startActivity(android.content.Intent(activity, DetailActivity::class.java).putExtra("id", i.id)) }
+            }
+        }
+        if (i.kind != Kind.SERIES) add(if (i.fav) "★ Ulubione" else "Do ulubionych") {
+            app.write { app.db.setFavourite(i.key, !i.fav); val new = app.db.item(i.id); app.ui { Play.said(app, !i.fav); if (new != null) replace(new); changed() } }
+        }
+        if (i.kind == Kind.LIVE) app.read {
+            val day = app.guide.day(i.key, 7)
+            app.ui { if (shown === i) plot.text = day.joinToString("\n") { "${hour(it.start)}  ${it.title}" }.ifEmpty { "Brak programu" } }
+        } else if (given == null) app.net {
+            if (shown !== i) return@net
+            val info = app.infos.load(i)
+            app.ui { if (shown === i && info != null) fill(i, info) }
+        }
+    }
+
+    private fun fill(i: Item, info: Info?) {
+        meta.text = listOf(KIND_LABEL[i.kind], Tile.meta(i), i.region, info?.line.orEmpty(), why(i.id)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        plot.text = info?.plot.orEmpty()
+        val people = info?.people.orEmpty()
+        castTitle.visible(people.isNotEmpty())
+        cast.removeAllViews()
+        for (p in people) cast.addView(context.button(p.name) { setText(p) }.apply { textSize = 11f; setPadding(dp(11), dp(8), dp(11), dp(8)) }, params(WRAP, WRAP, right = dp(6)))
+    }
+
+    private fun dp(v: Int) = context.dp(v)
+
+    private companion object { val PREVIEW = Any() }
+}

@@ -1,0 +1,301 @@
+package pl.szybkatv
+
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import org.json.JSONObject
+import pl.szybkatv.core.DiskCache
+import pl.szybkatv.core.Refresh
+import pl.szybkatv.data.Account
+import pl.szybkatv.data.Db
+import pl.szybkatv.data.Finder
+import pl.szybkatv.data.Guide
+import pl.szybkatv.data.Halted
+import pl.szybkatv.data.Health
+import pl.szybkatv.data.Home
+import pl.szybkatv.data.Importer
+import pl.szybkatv.data.Infos
+import pl.szybkatv.data.Line
+import pl.szybkatv.data.Net
+import pl.szybkatv.data.Query
+import pl.szybkatv.data.Settings
+import pl.szybkatv.data.Source
+import pl.szybkatv.data.Tmdb
+import pl.szybkatv.data.Tunnel
+import pl.szybkatv.data.Updater
+import pl.szybkatv.data.Vpn
+import pl.szybkatv.data.Wikidata
+import pl.szybkatv.ui.Images
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+class App : Application() {
+    lateinit var db: Db
+    lateinit var settings: Settings
+    lateinit var images: Images
+    lateinit var vpn: Vpn
+    lateinit var guide: Guide
+    /** Player connections. */
+    val line = Line { vpn.client }
+    lateinit var finder: Finder
+    lateinit var tmdb: Tmdb
+    lateinit var infos: Infos
+    lateinit var wikidata: Wikidata
+    val updater by lazy { Updater(this) }
+
+    private val main = Handler(Looper.getMainLooper())
+    /** Reads for the screen. */
+    private val reads = Executors.newSingleThreadExecutor()
+    /** Writes: they may wait for an import to finish, so they have their own thread. */
+    private val writes = Executors.newSingleThreadExecutor()
+    private val network = Executors.newFixedThreadPool(3)
+    /** Search has its own thread so that it does not wait for the home screen rows. */
+    private val searches = Executors.newSingleThreadExecutor()
+    private val imports = Executors.newSingleThreadExecutor()
+    private val importing = AtomicInteger()
+
+    var status = ""
+        private set
+    /** Set by the visible screen; called on the main thread. */
+    var onStatus: ((text: String, finished: Boolean) -> Unit)? = null
+    /** Grows with every change in the database, so that screens know they need to refresh. */
+    var dataVersion = 0
+        private set
+
+    /** Result of the last IPTV check; null while one is running. */
+    var health: Health? = null
+        private set
+    /** The last server answer about each account; kept in memory only. */
+    val accounts = java.util.concurrent.ConcurrentHashMap<Long, Account>()
+    /** The visible screen learns here that the state of Surfshark or IPTV has changed. */
+    var onLink: (() -> Unit)? = null
+    /** The visible screen learns here about a new version of the app. */
+    var onUpdate: (() -> Unit)? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        vpn = Vpn(this) { ui(::linkChanged) }
+        Tunnel.forbidOthers()
+        Net.guard = vpn::require
+        Net.client = { vpn.client }
+        vpn.start()
+        registerActivityLifecycleCallbacks(screens)
+        restore()
+        db = Db(this)
+        settings = Settings(this)
+        guide = Guide(this, db, settings)
+        db.join = { settings.join }
+        finder = Finder(db, guide)
+        tmdb = Tmdb(this, settings)
+        infos = Infos(db, tmdb)
+        wikidata = Wikidata(DiskCache(File(cacheDir, "wikidata"), { 20_000_000L }))
+        images = Images(this, tmdb)
+        updater.start()
+        RefreshJob.schedule(this)
+    }
+
+    /** Counts visible screens, so that Surfshark is checked only when somebody is watching. */
+    private val screens = object : ActivityLifecycleCallbacks {
+        private var shown = 0
+        override fun onActivityStarted(a: Activity) { if (shown++ == 0) vpn.visible = true; images.wake() }
+        override fun onActivityStopped(a: Activity) { if (--shown == 0) vpn.visible = false }
+        override fun onActivityCreated(a: Activity, state: Bundle?) = Unit
+        override fun onActivityResumed(a: Activity) = Unit
+        override fun onActivityPaused(a: Activity) = Unit
+        override fun onActivitySaveInstanceState(a: Activity, state: Bundle) = Unit
+        override fun onActivityDestroyed(a: Activity) = Unit
+    }
+
+    fun ui(block: () -> Unit) { main.post(block) }
+    fun read(block: () -> Unit) = reads.execute(guard(block))
+    fun search(block: () -> Unit) = searches.execute(guard(block))
+    fun write(block: () -> Unit) = writes.execute(guard(block))
+    fun net(block: () -> Unit) = network.execute(guard(block))
+    /** After a running refresh and never together with it. */
+    fun afterImports(block: () -> Unit) = imports.execute(guard(block))
+
+    private fun guard(block: () -> Unit) = Runnable {
+        try { block() } catch (e: Exception) { Log.w("SzybkaTV", "Zadanie w tle", e) }
+    }
+
+    private fun linkChanged() {
+        images.forgetFailures()
+        onLink?.invoke()
+        checkHealth()
+        if (vpn.connected) { refreshStale(); launcherSoon() }
+    }
+
+    fun checkHealth() {
+        if (!vpn.connected) {
+            health = if (vpn.state == Vpn.State.CHECKING) null else Health(false, "Czeka na Surfsharka")
+            onLink?.invoke()
+            return
+        }
+        // The account is left alone while something is playing; the check runs after the player closes.
+        if (playing) { healthWaits = true; return }
+        healthWaits = false
+        health = null
+        onLink?.invoke()
+        net {
+            val h = try { Health.check(this, db.sources().filter { !settings.paused(it.id) }) { id, a -> accounts[id] = a; settings.setConnections(id, a.max) } } catch (e: Halted) { ui { healthWaits = true }; return@net }
+            ui { health = if (vpn.connected) h else Health(false, "Czeka na Surfsharka"); onLink?.invoke() }
+        }
+    }
+
+    /**
+     * Account data uploaded from a computer over adb to the app's private directory.
+     * The file disappears once it is read, so the password stays only in the app's database.
+     */
+    fun importAccountFile() = write {
+        val file = File(getExternalFilesDir(null) ?: return@write, "account.json")
+        if (!file.exists()) return@write
+        val o = try { JSONObject(file.readText()) } finally { file.delete() }
+        if (o.optBoolean("backup")) backup()
+        val token = o.optString("tmdb").trim()
+        if (token.isNotEmpty()) settings.tmdbToken = token
+        if (!o.has("url") && !o.has("file")) return@write ui { changed() }
+        val user = o.optString("user")
+        val upload = o.optString("file")
+        val url = if (upload.isEmpty()) o.getString("url") else Source.LOCAL + (adopt(upload) ?: return@write)
+        val base = if (user.isEmpty()) url else pl.szybkatv.core.XtreamLogin.baseOf(url)
+        if (db.sources().none { it.url == base && it.user == user }) {
+            db.addSource(o.optString("name").ifEmpty { db.freeName() }, user.isNotEmpty(), base, user, o.optString("pass"), o.optString("ua"))
+        }
+        ui { checkHealth(); if (vpn.connected) refreshStale() }
+    }
+
+    /** A copy of the database to fetch over adb. Since Android 11 only the app and adb can see this directory, and the database holds the account password. */
+    private fun backup() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        val to = File(getExternalFilesDir(null) ?: return, "kopia.db").apply { delete() }
+        // SQLite creates a file only for itself and adb could not read it, so a plain copy goes in its place.
+        val made = File(cacheDir, "kopia.db").apply { delete() }
+        try { db.writableDatabase.execSQL("VACUUM INTO ?", arrayOf(made.path)); made.copyTo(to, overwrite = true) } finally { made.delete() }
+        Log.i("SzybkaTV", "Kopia bazy: ${to.length()} B")
+    }
+
+    /** An uploaded copy replaces the database before anyone opens it. */
+    private fun restore() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        val from = File(getExternalFilesDir(null) ?: return, "przywroc.db").takeIf { it.isFile } ?: return
+        val to = getDatabasePath("tv.db").apply { parentFile?.mkdirs() }
+        for (s in listOf("-wal", "-shm", "-journal")) File(to.path + s).delete()
+        from.copyTo(to, overwrite = true); from.delete()
+    }
+
+    /** Moves an uploaded playlist to the private directory; returns its name. */
+    private fun adopt(name: String): String? {
+        val safe = Source.safeName(name) ?: return null
+        val from = File(getExternalFilesDir(null) ?: return null, safe)
+        val to = File(Source.dir(this).apply { mkdirs() }, safe)
+        if (from.isFile) { from.copyTo(to, overwrite = true); from.delete() }
+        return safe.takeIf { to.exists() }
+    }
+
+    val isImporting get() = importing.get() > 0
+
+    private fun report(text: String, finished: Boolean = false, changed: Boolean = false) = ui {
+        status = text
+        if (changed) changed()
+        onStatus?.invoke(text, finished)
+    }
+
+    /** Whether the player is on: nothing is downloaded then, and an overdue refresh starts after it closes. */
+    @Volatile var playing = false
+        private set
+
+    private var player: Any? = null
+    private var healthWaits = false
+    /** Playlists whose refresh was interrupted by playback. */
+    private val interrupted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
+    /** [by] is the player; an old one that closes after a new one has opened can no longer turn anything on. */
+    fun setPlaying(by: Any, on: Boolean) {
+        if (!on && player !== by) return
+        player = if (on) by else null
+        playing = on
+        Net.halted = on
+        images.playing(on)
+        if (on) return
+        launcherSoon()
+        if (healthWaits) checkHealth()
+        if (vpn.connected) refreshStale()
+        updater.auto()
+    }
+
+    /** The account name only makes sense when there are several accounts. */
+    private fun named(s: Source, text: String) = if (db.sources().size > 1) "${s.name}: $text" else text.replaceFirstChar { it.uppercase() }
+
+    fun refresh(source: Source, manual: Boolean = true) {
+        importing.incrementAndGet()
+        imports.execute {
+            val now = System.currentTimeMillis()
+            val past = settings.attempts(source.id)
+            var ok = false
+            val message = try {
+                if (playing) throw Halted()
+                Importer(this, db, { old, new -> Refresh.verdict(old, new, manual, past.held, past.heldAt, now) == Refresh.Verdict.TAKE }) { report(named(source, it)) }.run(source)
+                settings.setAttempts(source.id, null)
+                ok = true
+                ""
+            } catch (e: Halted) { interrupted += source.id; "" } catch (e: Vpn.Blocked) { if (manual) named(source, "czeka na Surfsharka") else "" }
+            catch (e: Exception) {
+                Log.w("SzybkaTV", "Import: ${e.javaClass.simpleName}")
+                val held = e as? Importer.Suspicious
+                // A suspicious playlist waits an hour for confirmation, not a quarter.
+                val fails = if (held != null) maxOf(2, past.fails + 1) else past.fails + 1
+                settings.setAttempts(source.id, Settings.Attempts(fails, now, held?.count ?: past.held, if (held != null) now else past.heldAt))
+                named(source, if (e is IOException) (e.message ?: "błąd połączenia") else "nie udało się odczytać listy")
+            }
+            importing.decrementAndGet()
+            if (ok) { settings.guideAt = 0; db.shrunk(Home.query(settings).with(Query.ANY)).forEach { Log.w("SzybkaTV", "Mniej niż połowa: $it") } }
+            report(message, finished = true, changed = ok)
+            if (importing.get() == 0) refreshGuide()
+            ui(::checkHealth)
+        }
+    }
+
+    /** "Refresh now": all playlists and the TV guide, without waiting for the due time. */
+    fun refreshAll() = read {
+        val all = db.sources().filter { !settings.paused(it.id) }
+        ui { if (!isImporting) { settings.guideAt = 0; all.forEach { refresh(it) }; if (all.isEmpty()) refreshGuide() } }
+    }
+
+    fun changed() { dataVersion++; launcherSoon() }
+
+    /** The player removed something from "To watch" while the screen below it was already visible. */
+    var onDropped: (() -> Unit)? = null
+    fun dropped() { changed(); onDropped?.invoke() }
+
+    private val launcher by lazy { if (Launcher.supported(this)) Launcher(this) else null }
+    private val publish = Runnable { net { if (!playing) try { launcher?.update() } catch (e: Exception) { Log.w("SzybkaTV", "Rzędy launchera: ${e.javaClass.simpleName}") } } }
+
+    /** Several changes in a row cause one refresh of the rows on the TV home screen. */
+    private fun launcherSoon() { main.removeCallbacks(publish); main.postDelayed(publish, 5_000) }
+
+    /** The same at once, for the nightly job: "For today" changes every day. */
+    fun publishNow() { if (!playing) publish.run() }
+
+    fun refreshStale() = refreshDue(null)
+
+    /** Refreshes whatever is due; [done] after everything. */
+    fun refreshDue(done: (() -> Unit)?) = read {
+        val now = System.currentTimeMillis()
+        val due = db.sources().filter { s -> !settings.paused(s.id) && (s.id in interrupted || settings.attempts(s.id).let { Refresh.due(s.updated, it.tried, it.fails, settings.listEvery, now) }) }
+        ui {
+            if (!isImporting && !playing) { due.forEach { interrupted -= it.id; refresh(it, manual = false) }; if (due.isEmpty()) refreshGuide() }
+            if (done != null) imports.execute { imports.execute(done) }
+        }
+    }
+
+    /** The TV guide refreshes every 12 hours and after every playlist load. */
+    fun refreshGuide() = imports.execute {
+        if (guide.isStale && vpn.connected && !playing) try { guide.refresh(); ui { changed(); onStatus?.invoke(status, true) } }
+        catch (e: Exception) { Log.w("SzybkaTV", "Program TV: ${e.javaClass.simpleName}") }
+    }
+}

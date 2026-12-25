@@ -1,0 +1,59 @@
+package pl.szybkatv.core
+
+/** Which items from the playlists are the same thing in several versions. When in doubt they stay separate. */
+object Merge {
+    class Entry(val id: Long, val kind: Int, val name: String, val region: String, val quality: Int, val year: Int, val cat: Long = -1, /** Full name without quality marks, from [Names.bare]. */ val bare: String = "", /** TMDB number; 0 when unknown. */ val number: Int = 0)
+
+    private val NOTE = Regex("""\[[^\]]*]|\((?:not 24/7|geo-blocked|backup)\)""", RegexOption.IGNORE_CASE)
+    private val SPACES = Regex("""\s+""")
+
+    /** Name used for comparison; the plus stays, because "Polsat +1" and "Canal+" are different stations from "Polsat 1" and "Canal". */
+    fun title(kind: Int, name: String, norm: String = Names.norm(name)): String =
+        if (kind == Kind.LIVE) SPACES.replace(Names.norm(NOTE.replace(name, " ").replace("+", " plus ")), " ").trim()
+        else Search.foldTitle(norm)
+
+    /** A hash for a first search for duplicates; the full keys from [keys] decide about merging anyway. */
+    fun hash(kind: Int, title: String): Long { var h = 1125899906842597L + kind; for (c in title) h = 31 * h + c.code; return h }
+
+    /** Group key of every item. A film without a year is not merged with one that has it, because it may be a different film. */
+    fun keys(all: List<Entry>): Map<Long, String> {
+        val loose = titles(all)
+        // A provider that has two items with different names in one category considers them different; then only an identical name merges them.
+        val split = all.groupBy { loose.getValue(it.id) }.filterValues { v -> v.groupBy { it.cat }.any { (_, same) -> same.distinctBy { it.bare }.size > 1 && same.any { it.number == 0 } } }.keys
+        return if (split.isEmpty()) loose else all.associate { e -> loose.getValue(e.id).let { e.id to if (it in split) "$it|${e.bare}" else it } }
+    }
+
+    private fun titles(all: List<Entry>): Map<Long, String> {
+        val out = byTitle(all)
+        // A film or series is merged by the same number or the same full name; a similar title without a number is not enough.
+        val groups = all.groupBy { out.getValue(it.id) }.filterValues { v -> v.size > 1 && v[0].kind != Kind.LIVE }
+        val fixed = HashMap<Long, String>()
+        for ((key, v) in groups) {
+            val byName = v.filter { it.number > 0 }.groupBy { it.bare }.mapValues { (_, l) -> l.map { it.number }.distinct().singleOrNull() }
+            for (e in v) {
+                val number = if (e.number > 0) e.number else byName[e.bare] ?: 0
+                fixed[e.id] = if (number > 0) "$key#$number" else "$key|${e.bare}"
+            }
+            // A single common group keeps the old key, because a manually chosen version is stored under it.
+            if (v.map { fixed[it.id] }.distinct().size == 1) v.forEach { fixed.remove(it.id) }
+        }
+        return if (fixed.isEmpty()) out else out.mapValues { (id, k) -> fixed[id] ?: k }
+    }
+
+    private fun byTitle(all: List<Entry>): Map<Long, String> {
+        val titles = all.associate { it.id to title(it.kind, it.name) }
+        return all.associate { e ->
+            val t = titles.getValue(e.id)
+            e.id to when {
+                t.isEmpty() -> "id:${e.id}"
+                e.kind == Kind.LIVE -> "${e.kind}:$t:${e.region}"
+                else -> "${e.kind}:$t:${e.year}"
+            }
+        }
+    }
+
+    /** Versions from the best one: chosen manually, Polish, English, then the highest quality up to [playable]. */
+    fun order(versions: List<Entry>, chosen: Long = -1, playable: Int = Quality.UHD): List<Entry> = versions.sortedWith(
+        compareBy<Entry>({ it.id != chosen }, { when (it.region) { "PL" -> 0; "EN", "UK", "US", "GB" -> 1; else -> 2 } }, { it.quality > playable }, { -it.quality }, { it.id })
+    )
+}
