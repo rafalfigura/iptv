@@ -33,6 +33,21 @@ object Net {
     @Volatile var reserved: String? = null
         set(host) { field = host; if (host != null) active.forEach { if (it.host == host) it.stop() } }
 
+    private val turns = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
+
+    /**
+     * Questions to one account server go one after another, because an account may allow a single connection.
+     * After [wait] ms the turn comes anyway, so that someone waiting for episodes does not wait for a whole playlist.
+     */
+    fun <T> turn(url: String, wait: Long, block: () -> T): T {
+        val lock = turns.getOrPut(url.toHttpUrlOrNull()?.host ?: return block()) { java.util.concurrent.locks.ReentrantLock(true) }
+        val mine = lock.tryLock(wait, TimeUnit.MILLISECONDS)
+        try { return block() } finally { if (mine) lock.unlock() }
+    }
+
+    /** The connection broke while the answer was being read. The text has no address in it, unlike the one from the system. */
+    class Cut(e: IOException) : IOException("Połączenie zostało przerwane", e)
+
     const val DEFAULT_UA = "SzybkaTV/1.0 (Android TV)"
 
     /** Set once at start; without the tunnel it throws before any connection is made. */
@@ -74,7 +89,7 @@ object Net {
     }
 
     private class Body(s: InputStream, private val a: Active) : java.io.FilterInputStream(s) {
-        private inline fun <T> io(block: () -> T): T = try { block() } catch (e: IOException) { throw if (a.stopped) Halted() else e }
+        private inline fun <T> io(block: () -> T): T = try { block() } catch (e: IOException) { throw if (a.stopped) Halted() else Cut(e) }
         override fun read() = io { super.read() }
         override fun read(b: ByteArray, off: Int, len: Int) = io { super.read(b, off, len) }
         override fun close() { active -= a; super.close() }

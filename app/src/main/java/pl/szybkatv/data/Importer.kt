@@ -27,13 +27,30 @@ class Importer(
     class Suspicious(old: Int, val count: Int) : IOException("nowa lista jest podejrzanie krótka ($count zamiast $old), zostaje poprzednia")
 
 
+    /**
+     * Files already downloaded survive an interruption, so that a film started in the middle does not mean downloading everything again.
+     * They are used only for the same account data and for a few hours.
+     */
     fun run(source: Source) {
-        val dir = File(context.cacheDir, "import").apply { deleteRecursively(); mkdirs() }
+        val all = File(context.cacheDir, "import")
+        val sign = java.security.MessageDigest.getInstance("SHA-256").digest("${source.id} ${source.url} ${source.user} ${source.pass}".toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+        val now = System.currentTimeMillis()
+        // Parts of other accounts wait for their turn, unless they are old.
+        all.listFiles().orEmpty().filter { it.isFile || it.name.startsWith("${source.id}-") && it.name != "${source.id}-$sign" || now - it.lastModified() !in 0..KEEP }.forEach { it.deleteRecursively() }
+        val dir = File(all, "${source.id}-$sign").apply { mkdirs() }
+        var keep = false
         try {
             if (source.xtream) xtream(source, dir) else m3u(source, dir)
-        } finally {
-            dir.deleteRecursively()
-        }
+        } catch (e: Halted) { keep = true; throw e } catch (e: Vpn.Blocked) { keep = true; throw e }
+        finally { if (!keep) dir.deleteRecursively() }
+    }
+
+    /** Downloads [url] to [to], unless it is already there whole. */
+    private fun part(url: String, ua: String, to: File, progress: (Long) -> Unit) {
+        if (to.exists()) return
+        val some = File(to.path + ".part")
+        Net.turn(url, 60_000) { Net.download(url, ua, some, progress) }
+        if (!some.renameTo(to)) throw IOException("Nie udało się zapisać listy")
     }
 
     // --- account ---
@@ -50,8 +67,8 @@ class Importer(
         )
         for (p in parts) {
             status("Pobieram ${p.label}…")
-            Net.download(login.api(p.categories), source.userAgent, File(dir, p.categories)) {}
-            Net.download(login.api(p.streams), source.userAgent, File(dir, p.streams)) {
+            part(login.api(p.categories), source.userAgent, File(dir, p.categories)) {}
+            part(login.api(p.streams), source.userAgent, File(dir, p.streams)) {
                 status("Pobieram ${p.label}… ${it shr 20} MB")
             }
         }
@@ -65,7 +82,7 @@ class Importer(
                     w.category(p.kind, name)
                 }
                 objects(File(dir, p.streams)) { o ->
-                    all++
+                    if (++all % 5_000 == 0) status("Zapisuję ${p.label}… ${all / 1000} tys.")
                     val id = o[if (p.kind == Kind.SERIES) "series_id" else "stream_id"].orEmpty()
                     val name = o["name"].orEmpty()
                     // Number 0 belongs to provider notices pretending to be a channel, e.g. "Zaraz koniec abonamentu!".
@@ -123,7 +140,7 @@ class Importer(
             if (!local.exists()) throw IOException("Brak pliku listy")
         } else {
             status("Pobieram listę…")
-            Net.download(source.url, source.userAgent, file) { status("Pobieram listę… ${it shr 20} MB") }
+            part(source.url, source.userAgent, file) { status("Pobieram listę… ${it shr 20} MB") }
         }
         replace(source) { w ->
             val ok = M3u.read(unzipped(file).bufferedReader(), w::guide) { e ->
@@ -163,6 +180,7 @@ class Importer(
             if (w.total == 0) throw IOException("Lista jest pusta")
             if (!accept(old, w.total)) throw Suspicious(old, w.total)
             w.finish()
+            status("Łączę wersje…")
             db.regroup(sql)
             sql.execSQL("UPDATE source SET updated=${System.currentTimeMillis()} WHERE id=${source.id}")
             sql.setTransactionSuccessful()
@@ -269,6 +287,9 @@ class Importer(
     }
 
     companion object {
+        /** How long downloaded parts are good for continuing. */
+        private const val KEEP = 6 * 3600_000L
+
         /** Throws an exception with a readable description when the account does not work. */
         fun checkLogin(login: XtreamLogin, ua: String) {
             val info = try {
@@ -282,4 +303,5 @@ class Importer(
                 throw IOException(Health.blockedAccount(status) ?: "Konto nieaktywne ($status)")
         }
     }
+
 }

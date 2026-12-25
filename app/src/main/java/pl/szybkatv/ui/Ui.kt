@@ -90,6 +90,14 @@ fun Context.column(vararg views: View) = LinearLayout(this).apply {
     views.forEach { addView(it) }
 }
 
+/** A small pin after the text of a pinned row. */
+fun TextView.pin(on: Boolean) {
+    val icon = if (on) context.getDrawable(pl.szybkatv.R.drawable.ic_pin)!!.mutate().apply { setTint(DIM); setBounds(0, 0, context.dp(13), context.dp(13)) } else null
+    setCompoundDrawablesRelative(null, null, icon, null)
+    compoundDrawablePadding = context.dp(7)
+    contentDescription = if (on) "$text, rząd przypięty" else null
+}
+
 fun View.visible(on: Boolean) { visibility = if (on) View.VISIBLE else View.GONE }
 
 /** An ordinary ListView jumps to the nearest row after regaining focus; this one remembers the position. */

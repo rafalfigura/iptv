@@ -119,7 +119,7 @@ class Finder(private val db: Db, private val guide: Guide) {
     /** Cast of items whose description has already been fetched. With a selected person [who], someone else of the same name is left out. */
     private fun people(folded: String, q: Query, who: Person?): List<Pair<Long, String>> {
         val args = arrayListOf("%$folded%")
-        val where = db.filters(q, args)
+        val where = db.filters(q, args, few = true)
         return db.readableDatabase.rawQuery(
             "SELECT i.id,m.people FROM meta m CROSS JOIN item i ON i.key=m.key WHERE m.peoplefold LIKE ? AND ${db.kinds(q)}$where LIMIT 60", args.toTypedArray()
         ).use { c ->

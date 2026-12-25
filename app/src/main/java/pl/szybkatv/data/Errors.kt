@@ -1,0 +1,216 @@
+package pl.szybkatv.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
+import org.json.JSONException
+import pl.szybkatv.App
+import pl.szybkatv.core.Scrub
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+
+/**
+ * What went wrong lately, for technically minded viewers. It has its own small database and its own thread, so it never delays anything.
+ * Everything goes through [Scrub] before it is stored: no addresses, logins, passwords, keys or IP numbers.
+ */
+class Errors(private val app: App) {
+    enum class Area(val label: String) {
+        PLAY("odtwarzanie"), EPISODES("odcinki"), LIST("lista"), GUIDE("program TV"), ACCOUNT("konto"), VPN("Surfshark"), UPDATE("aktualizacja"), IMAGES("obrazki"), APP("aplikacja")
+    }
+
+    class Entry(val id: Long, val area: Area, val first: Long, val last: Long, val count: Int, val account: String, val title: String, val text: String, val detail: String) {
+        fun whenText() = stamp(last) + if (count > 1) "  ×$count, od ${stamp(first)}" else ""
+        /** What it concerns; may be empty. */
+        fun about() = listOf(account, title).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        fun whole() = listOf("${stamp(last)}  ${area.label}" + if (count > 1) "  (razy: $count, pierwszy raz ${stamp(first)})" else "", about(), text, detail).filter { it.isNotEmpty() }.joinToString("\n")
+    }
+
+    private class Base(c: Context) : SQLiteOpenHelper(c, "errors.db", null, 1) {
+        override fun onCreate(d: SQLiteDatabase) = d.execSQL("CREATE TABLE error(id INTEGER PRIMARY KEY AUTOINCREMENT,area TEXT,first INTEGER,last INTEGER,n INTEGER,account TEXT,title TEXT,text TEXT,detail TEXT,sign TEXT)")
+        override fun onUpgrade(d: SQLiteDatabase, old: Int, new: Int) = Unit
+    }
+
+    private val base = Base(app)
+    private val line = Executors.newSingleThreadExecutor { r -> Thread(r, "errors").apply { priority = Thread.MIN_PRIORITY } }
+    private val crash = File(app.filesDir, "awaria.txt")
+    /** Only grows, so that also data typed a moment ago or an account already deleted stays hidden. */
+    private val secrets = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Whether the secrets are known already; before that the text of an exception is not stored at all. */
+    @Volatile private var ready = false
+    @Volatile var version = 0
+        private set
+
+    /** Data that is not saved yet, e.g. an account just typed. */
+    fun hide(vararg text: String) { text.forEach(::remember) }
+
+    private fun remember(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        secrets += t
+        if ("://" in t) {
+            val rest = t.substringAfter("://")
+            val host = rest.substringBefore('/').substringBefore('?').substringAfterLast('@')
+            secrets += host; secrets += host.substringBefore(':')
+            if ('@' in rest.substringBefore('/')) rest.substringBefore('@').split(':').forEach { secrets += it }
+            for (p in rest.substringAfter('?', "").split('&')) if (p.substringBefore('=').lowercase() !in PLAIN) p.substringAfter('=', "").let { v -> if (v.isNotEmpty()) { secrets += v; try { secrets += java.net.URLDecoder.decode(v, "UTF-8") } catch (e: IllegalArgumentException) { } } }
+        }
+        secrets.removeAll { it.isBlank() }
+    }
+
+    /** After a change of accounts, so that a crash also knows what to hide. */
+    fun learn() = line.execute { try { scrub() } catch (e: Exception) { } }
+
+    private fun scrub(): Scrub {
+        for (s in app.db.sources()) { remember(s.url); remember(s.user); remember(s.pass) }
+        remember(app.settings.guideUrl); remember(app.settings.tmdbToken)
+        ready = true
+        return Scrub(secrets)
+    }
+
+    /** The very first thing at start, so that also a crash of the start itself is recorded. */
+    fun watch() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            // The process is about to end, so this is written at once and without the database.
+            try { crash.writeText("${System.currentTimeMillis()}\n${e.javaClass.simpleName}\n${try { facts() } catch (x: Throwable) { FACTS + "nieznany" }}\nwątek ${t.name.filter { it.isLetterOrDigit() || it in " -_" }.take(40)}\n" + trace(e, if (ready) Scrub(secrets) else null)) } catch (x: Throwable) { }
+            before?.uncaughtException(t, e)
+        }
+    }
+
+    /** Once the database and settings are ready: takes over what the last crash left behind. */
+    fun start() {
+        line.execute {
+            try {
+                // The handler knew only the secrets from before the crash, so everything is cleaned once more.
+                val s = scrub()
+                val l = if (crash.exists()) crash.readLines().map(s::name) else return@execute
+                crash.delete()
+                if (l.size > 2) store(Area.APP, l[0].toLong(), "", "", "Aplikacja się zamknęła: ${l[1]}", (l.drop(3) + l[2]).joinToString("\n"), l.drop(1).filterNot { it.startsWith(FACTS) }.joinToString())
+            } catch (e: Exception) { Log.w(TAG, "Historia błędów: ${e.javaClass.simpleName}") }
+        }
+    }
+
+    /**
+     * May be called from any thread; returns at once. Things interrupted on purpose are not errors.
+     * [ms] is how long it took, [attempt] which attempt it was, [more] further technical lines.
+     */
+    fun add(area: Area, text: String, e: Throwable? = null, account: String = "", title: String = "", ms: Long = -1, attempt: Int = 0, more: String = "", code: String = "") {
+        if (e != null && generateSequence(e) { it.cause }.take(8).any { it is Halted || it is InterruptedException }) return
+        // A refusal without Surfshark matters only where somebody was waiting; the loss of Surfshark has its own entry.
+        if (e is Vpn.Blocked && area != Area.PLAY && area != Area.EPISODES) return
+        val at = System.currentTimeMillis()
+        val facts = facts()
+        try {
+            line.execute {
+                try {
+                    val s = scrub()
+                    val what = if (e == null) "" else "błąd: ${chain(e)}"
+                    val stage = if (e == null) "" else stage(e).let { if (it.isEmpty()) "" else "etap: $it" }
+                    val said = if (e == null) "" else messages(e).joinToString(" | ").let { if (it.isEmpty()) "" else "treść: ${s.text(it).take(300)}" }
+                    val where = if (e == null || area != Area.APP) "" else trace(e, null)
+                    val fixed = listOf(what, code, stage, said, s.name(more), where).filter { it.isNotEmpty() }
+                    val changing = listOf(if (attempt > 0) "próba: $attempt" else "", if (ms >= 0) "czas: $ms ms" else "", facts)
+                    store(area, at, s.name(account), s.name(title), s.text(text), (fixed + changing.filter { it.isNotEmpty() }).joinToString("\n"), listOf(what, code, stage).joinToString("|"))
+                } catch (x: Exception) { Log.w(TAG, "Historia błędów: ${x.javaClass.simpleName}") }
+            }
+        } catch (x: java.util.concurrent.RejectedExecutionException) { }
+    }
+
+    private fun facts(): String {
+        val v = app.vpn
+        val state = when (v.state) {
+            Vpn.State.CONFIRMED -> "połączony"; Vpn.State.UNCONFIRMED -> "połączony, niepotwierdzony"; Vpn.State.CHECKING -> "łączenie"; Vpn.State.NOT_SURFSHARK -> "inny VPN"
+            Vpn.State.DISCONNECTED -> "rozłączony"; Vpn.State.NOT_INSTALLED -> "brak aplikacji"; Vpn.State.OTHER_VPN -> "jest też inny VPN"
+        }
+        return "$FACTS$state" + v.place?.country?.takeIf { it.isNotEmpty() }?.let { ", $it" }.orEmpty() + "\naplikacja: ${name()}"
+    }
+
+    private fun name() = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+
+    /** The same thing in a row becomes one entry; pictures and account checks come many at a time, so for them an hour counts and not only the last entry. */
+    private fun store(area: Area, at: Long, account: String, title: String, text: String, detail: String, sign: String) {
+        val key = listOf(area.name, account, title, text, sign).joinToString("\u0001")
+        val d = base.writableDatabase
+        d.beginTransaction()
+        try {
+            val same = d.rawQuery(if (area == Area.IMAGES || area == Area.ACCOUNT) "SELECT id,sign FROM error WHERE sign=? AND last>${at - HOUR} ORDER BY id DESC LIMIT 1" else "SELECT id,sign FROM error WHERE ?<>'' ORDER BY last DESC,id DESC LIMIT 1", arrayOf(key))
+                .use { c -> if (c.moveToFirst() && c.getString(1) == key) c.getLong(0) else 0L }
+            if (same > 0) d.execSQL("UPDATE error SET n=n+1,last=MAX(last,?),detail=? WHERE id=?", arrayOf<Any>(at, detail, same))
+            else d.insert("error", null, ContentValues().apply { put("area", area.name); put("first", at); put("last", at); put("n", 1); put("account", account); put("title", title); put("text", text); put("detail", detail.take(4000)); put("sign", key) })
+            d.execSQL("DELETE FROM error WHERE last<${System.currentTimeMillis() - DAYS * 24 * HOUR} OR id NOT IN (SELECT id FROM error ORDER BY last DESC,id DESC LIMIT $MAX)")
+            d.setTransactionSuccessful()
+        } finally { d.endTransaction() }
+        version++
+    }
+
+    /** The newest first. Call off the main thread; waits for entries already on their way. */
+    fun list(area: Area? = null): List<Entry> = on {
+        base.readableDatabase.rawQuery("SELECT id,area,first,last,n,account,title,text,detail FROM error ORDER BY last DESC,id DESC", null).use { c ->
+            val out = ArrayList<Entry>()
+            while (c.moveToNext()) {
+                val a = Area.entries.firstOrNull { it.name == c.getString(1) } ?: continue
+                if (area == null || a == area) out += Entry(c.getLong(0), a, c.getLong(2), c.getLong(3), c.getInt(4), c.getString(5), c.getString(6), c.getString(7), c.getString(8))
+            }
+            out
+        }
+    }
+
+    fun clear() = on { base.writableDatabase.execSQL("DELETE FROM error"); version++; Unit }
+
+    private fun <T> on(block: () -> T): T { val f = FutureTask(block); line.execute(f); return f.get(8, TimeUnit.SECONDS) }
+
+    companion object {
+        private const val TAG = "SzybkaTV"
+        const val MAX = 500
+        const val DAYS = 14
+        const val FILE = "szybka-tv-bledy.txt"
+        private const val HOUR = 3600_000L
+        private const val FACTS = "Surfshark: "
+        /** Parts of an address that are no secret; hiding them would only make texts unreadable. */
+        private val PLAIN = setOf("type", "output", "action")
+
+        fun stamp(at: Long): String = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.ROOT).format(Date(at))
+
+        fun text(all: List<Entry>) = "Szybka TV, historia błędów, ${stamp(System.currentTimeMillis())}\n\n" + all.joinToString("\n\n") { it.whole() } + "\n"
+
+        /** Kinds of errors from the outside in, with codes. */
+        fun chain(e: Throwable) = Health.why(e)
+
+        /** Our own texts repeat the short description, so only foreign ones are worth adding. */
+        private fun messages(e: Throwable) = generateSequence(e) { it.cause }.take(6).filter { it !is HttpError && it !is Vpn.Blocked }.mapNotNull { it.message }.filter { it.isNotBlank() && it != "Serwer nie odpowiada" }.distinct().toList()
+
+        /** Where in the conversation with the server it broke; empty when it is not about the network. */
+        fun stage(e: Throwable): String {
+            val all = generateSequence(e) { it.cause }.take(8).toList()
+            val last = all.last()
+            return when {
+                all.any { it is Vpn.Blocked } -> "blokada bez Surfsharka"
+                all.any { it is Net.Cut } -> "odczyt"
+                all.any { it is java.net.UnknownHostException } -> "DNS"
+                all.any { it is javax.net.ssl.SSLException } -> "szyfrowanie"
+                all.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } || last is java.net.SocketTimeoutException && last.message.orEmpty().contains("connect", true) -> "łączenie"
+                all.any { it is HttpError || it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException } -> "nagłówki"
+                all.any { it is JSONException || it is org.xmlpull.v1.XmlPullParserException } -> "odczyt odpowiedzi"
+                all.any { it is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException || it is androidx.media3.decoder.DecoderException || it is android.media.MediaCodec.CodecException } -> "dekoder"
+                all.filterIsInstance<androidx.media3.datasource.HttpDataSource.HttpDataSourceException>().any { it.type == androidx.media3.datasource.HttpDataSource.HttpDataSourceException.TYPE_READ } -> "odczyt"
+                last is java.net.SocketTimeoutException || last is java.net.SocketException || last is java.io.EOFException -> "nagłówki"
+                else -> ""
+            }
+        }
+
+        /** A shortened trace: classes, methods and lines, the app's own first of all. Texts only through [scrub]. */
+        fun trace(e: Throwable, scrub: Scrub?): String = generateSequence(e) { it.cause }.take(4).joinToString("\n") { x ->
+            val all = x.stackTrace.toList()
+            val kept = (all.take(6) + all.filter { it.className.startsWith("pl.szybkatv") }.take(8)).distinct()
+            x.javaClass.simpleName + (if (scrub == null || x.message == null) "" else ": " + scrub.text(x.message!!.lineSequence().first()).take(200)) +
+                kept.joinToString("") { "\n  ${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        }
+    }
+}

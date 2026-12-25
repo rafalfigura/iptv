@@ -5,12 +5,14 @@ import android.app.Application
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import pl.szybkatv.core.DiskCache
 import pl.szybkatv.core.Refresh
 import pl.szybkatv.data.Account
 import pl.szybkatv.data.Db
+import pl.szybkatv.data.Errors
 import pl.szybkatv.data.Finder
 import pl.szybkatv.data.Guide
 import pl.szybkatv.data.Halted
@@ -18,6 +20,7 @@ import pl.szybkatv.data.Health
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Importer
 import pl.szybkatv.data.Infos
+import pl.szybkatv.data.Item
 import pl.szybkatv.data.Line
 import pl.szybkatv.data.Net
 import pl.szybkatv.data.Query
@@ -46,6 +49,10 @@ class App : Application() {
     lateinit var tmdb: Tmdb
     lateinit var infos: Infos
     lateinit var wikidata: Wikidata
+    /** Last known episode lists, for when an account server does not answer. */
+    lateinit var episodes: DiskCache
+    /** What went wrong lately. */
+    val errors by lazy { Errors(this) }
     val updater by lazy { Updater(this) }
 
     private val main = Handler(Looper.getMainLooper())
@@ -55,6 +62,10 @@ class App : Application() {
     private val writes = Executors.newSingleThreadExecutor()
     private val network = Executors.newFixedThreadPool(3)
     /** Search has its own thread so that it does not wait for the home screen rows. */
+    /** Questions somebody is waiting for on the screen; pictures and descriptions must not hold them up. */
+    private val urgent = Executors.newFixedThreadPool(2)
+    /** Checking accounts, which may wait long for a silent server. */
+    private val checks = Executors.newSingleThreadExecutor()
     private val searches = Executors.newSingleThreadExecutor()
     private val imports = Executors.newSingleThreadExecutor()
     private val importing = AtomicInteger()
@@ -70,6 +81,22 @@ class App : Application() {
     /** Result of the last IPTV check; null while one is running. */
     var health: Health? = null
         private set
+    /** A failure confirmed by a second check, for the top bar; null when accounts work, are switched off or Surfshark is the problem. */
+    var trouble: Health? = null
+        private set
+    /** The last check failed for the first time; the next one decides. */
+    private var doubted = false
+    private val queued = java.util.concurrent.atomic.AtomicBoolean()
+    private val recheck = Runnable { checkHealth() }
+    private fun judge(h: Health?) {
+        main.removeCallbacks(recheck)
+        when {
+            h == null || h.ok && !h.partial -> { trouble = null; doubted = false }
+            trouble != null || doubted -> trouble = h
+            else -> { doubted = true; main.postDelayed(recheck, RECHECK) }
+        }
+    }
+
     /** The last server answer about each account; kept in memory only. */
     val accounts = java.util.concurrent.ConcurrentHashMap<Long, Account>()
     /** The visible screen learns here that the state of Surfshark or IPTV has changed. */
@@ -79,6 +106,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        errors.watch()
         vpn = Vpn(this) { ui(::linkChanged) }
         Tunnel.forbidOthers()
         Net.guard = vpn::require
@@ -88,13 +116,18 @@ class App : Application() {
         restore()
         db = Db(this)
         settings = Settings(this)
+        errors.start()
         guide = Guide(this, db, settings)
         db.join = { settings.join }
+        db.off = settings::off
+        db.strict = settings::strict
         finder = Finder(db, guide)
         tmdb = Tmdb(this, settings)
         infos = Infos(db, tmdb)
         wikidata = Wikidata(DiskCache(File(cacheDir, "wikidata"), { 20_000_000L }))
+        episodes = DiskCache(File(cacheDir, "episodes"), { 50_000_000L })
         images = Images(this, tmdb)
+        retag()
         updater.start()
         RefreshJob.schedule(this)
     }
@@ -115,24 +148,40 @@ class App : Application() {
     fun read(block: () -> Unit) = reads.execute(guard(block))
     fun search(block: () -> Unit) = searches.execute(guard(block))
     fun write(block: () -> Unit) = writes.execute(guard(block))
+    fun soon(block: () -> Unit) = urgent.execute(guard(block))
     fun net(block: () -> Unit) = network.execute(guard(block))
     /** After a running refresh and never together with it. */
     fun afterImports(block: () -> Unit) = imports.execute(guard(block))
 
     private fun guard(block: () -> Unit) = Runnable {
-        try { block() } catch (e: Exception) { Log.w("SzybkaTV", "Zadanie w tle", e) }
+        try { block() } catch (e: Exception) { Log.w("SzybkaTV", "Zadanie w tle: ${Errors.trace(e, null)}"); errors.add(Errors.Area.APP, "Nie udało się zadanie w tle", e) }
     }
 
+    private var link: Vpn.State? = null
+
     private fun linkChanged() {
+        val s = vpn.state
+        if (s != link) {
+            link = s
+            when (s) {
+                Vpn.State.DISCONNECTED -> "Surfshark się rozłączył"
+                Vpn.State.UNCONFIRMED -> "Nie udało się potwierdzić, że połączenie należy do Surfsharka"
+                Vpn.State.NOT_SURFSHARK -> "Połączenie VPN nie należy do Surfsharka"
+                Vpn.State.OTHER_VPN -> "Na urządzeniu jest też inna aplikacja VPN"
+                Vpn.State.NOT_INSTALLED -> "Nie ma aplikacji Surfshark"
+                else -> null
+            }?.let { errors.add(Errors.Area.VPN, it) }
+        }
         images.forgetFailures()
         onLink?.invoke()
         checkHealth()
-        if (vpn.connected) { refreshStale(); launcherSoon() }
+        if (vpn.connected) { refreshStale(); launcherSoon(); updater.wish() }
     }
 
     fun checkHealth() {
         if (!vpn.connected) {
             health = if (vpn.state == Vpn.State.CHECKING) null else Health(false, "Czeka na Surfsharka")
+            judge(null)
             onLink?.invoke()
             return
         }
@@ -141,10 +190,14 @@ class App : Application() {
         healthWaits = false
         health = null
         onLink?.invoke()
-        net {
-            val h = try { Health.check(this, db.sources().filter { !settings.paused(it.id) }) { id, a -> accounts[id] = a; settings.setConnections(id, a.max) } } catch (e: Halted) { ui { healthWaits = true }; return@net }
-            ui { health = if (vpn.connected) h else Health(false, "Czeka na Surfsharka"); onLink?.invoke() }
-        }
+        // One check in the queue is enough.
+        if (!queued.compareAndSet(false, true)) return
+        checks.execute(guard {
+            queued.set(false)
+            val active = db.sources().filter { !settings.paused(it.id) }
+            val h = try { Health.check(this, active) { id, a -> accounts[id] = a; settings.setConnections(id, a.max) } } catch (e: Halted) { ui { healthWaits = true }; return@guard }
+            ui { health = if (vpn.connected) h else Health(false, "Czeka na Surfsharka"); judge(if (vpn.connected && active.isNotEmpty()) h else null); onLink?.invoke() }
+        })
     }
 
     /**
@@ -211,6 +264,8 @@ class App : Application() {
 
     private var player: Any? = null
     private var healthWaits = false
+    private var idleSince = -IDLE
+    private val resume = Runnable { if (vpn.connected && !playing) refreshStale() }
     /** Playlists whose refresh was interrupted by playback. */
     private val interrupted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
 
@@ -224,12 +279,19 @@ class App : Application() {
         if (on) return
         launcherSoon()
         if (healthWaits) checkHealth()
-        if (vpn.connected) refreshStale()
+        // Someone looking for another film should not wait for a playlist; the refresh comes back after a longer break.
+        idleSince = SystemClock.elapsedRealtime()
+        main.removeCallbacks(resume); main.postDelayed(resume, IDLE)
         updater.auto()
     }
 
     /** The account name only makes sense when there are several accounts. */
     private fun named(s: Source, text: String) = if (db.sources().size > 1) "${s.name}: $text" else text.replaceFirstChar { it.uppercase() }
+
+    private class Stopped : IOException()
+    @Volatile private var stopping = false
+    /** Interrupts the running refresh of playlists; the previous ones stay. */
+    fun stopRefresh() { if (isImporting) stopping = true }
 
     fun refresh(source: Source, manual: Boolean = true) {
         importing.incrementAndGet()
@@ -238,22 +300,29 @@ class App : Application() {
             val past = settings.attempts(source.id)
             var ok = false
             val message = try {
+                if (stopping) throw Stopped()
                 if (playing) throw Halted()
-                Importer(this, db, { old, new -> Refresh.verdict(old, new, manual, past.held, past.heldAt, now) == Refresh.Verdict.TAKE }) { report(named(source, it)) }.run(source)
+                Importer(this, db, { old, new -> Refresh.verdict(old, new, manual, past.held, past.heldAt, now) == Refresh.Verdict.TAKE }) { if (stopping) throw Stopped(); report(named(source, it)) }.run(source)
                 settings.setAttempts(source.id, null)
                 ok = true
                 ""
+            } catch (e: Stopped) {
+                // The viewer does not want it now, so it does not come back by itself for a few hours.
+                settings.setAttempts(source.id, Settings.Attempts(maxOf(3, past.fails), now, past.held, past.heldAt))
+                named(source, "odświeżanie przerwane")
             } catch (e: Halted) { interrupted += source.id; "" } catch (e: Vpn.Blocked) { if (manual) named(source, "czeka na Surfsharka") else "" }
-            catch (e: Exception) {
+            // Running out of memory on a huge playlist is a failed attempt too, not the end of all refreshing.
+            catch (e: Throwable) {
                 Log.w("SzybkaTV", "Import: ${e.javaClass.simpleName}")
+                errors.add(Errors.Area.LIST, "Nie udało się odświeżyć listy", e, source.name, ms = System.currentTimeMillis() - now, attempt = past.fails + 1)
                 val held = e as? Importer.Suspicious
                 // A suspicious playlist waits an hour for confirmation, not a quarter.
                 val fails = if (held != null) maxOf(2, past.fails + 1) else past.fails + 1
                 settings.setAttempts(source.id, Settings.Attempts(fails, now, held?.count ?: past.held, if (held != null) now else past.heldAt))
-                named(source, if (e is IOException) (e.message ?: "błąd połączenia") else "nie udało się odczytać listy")
-            }
-            importing.decrementAndGet()
-            if (ok) { settings.guideAt = 0; db.shrunk(Home.query(settings).with(Query.ANY)).forEach { Log.w("SzybkaTV", "Mniej niż połowa: $it") } }
+                named(source, if (e is IOException) (e.message ?: "błąd połączenia") else if (e is OutOfMemoryError) "lista jest za duża dla pamięci urządzenia" else "nie udało się odczytać listy")
+            } finally { if (importing.decrementAndGet() == 0) stopping = false }
+            if (ok) settings.guideAt = 0
+            if (ok) try { db.shrunk(Home.query(settings).with(Query.ANY)).take(20).forEach { Log.w("SzybkaTV", "Mniej niż połowa: $it") } } catch (e: Exception) { }
             report(message, finished = true, changed = ok)
             if (importing.get() == 0) refreshGuide()
             ui(::checkHealth)
@@ -266,14 +335,25 @@ class App : Application() {
         ui { if (!isImporting) { settings.guideAt = 0; all.forEach { refresh(it) }; if (all.isEmpty()) refreshGuide() } }
     }
 
-    fun changed() { dataVersion++; launcherSoon() }
+    fun changed() { retag(); errors.learn(); dataVersion++; launcherSoon() }
+
+    /** Account marks for tiles; empty when only one account is active. Kept in memory, because tiles ask while scrolling. */
+    @Volatile var tags: Map<Long, String> = emptyMap()
+        private set
+    fun tag(i: Item?) = i?.let { tags[it.source] }.orEmpty()
+    /** Goes to the same queue as the screens' reads and before them, so that tiles bind with the new marks. */
+    private fun retag() = read { tags = tagsNow() }
+    /** Reads the database. */
+    fun tagsNow(): Map<Long, String> = db.sources().let { all ->
+        if (all.count { !settings.paused(it.id) } < 2) emptyMap() else pl.szybkatv.core.Tags.of(all.map { Triple(it.id, it.name, settings.tag(it.id)) })
+    }
 
     /** The player removed something from "To watch" while the screen below it was already visible. */
     var onDropped: (() -> Unit)? = null
     fun dropped() { changed(); onDropped?.invoke() }
 
     private val launcher by lazy { if (Launcher.supported(this)) Launcher(this) else null }
-    private val publish = Runnable { net { if (!playing) try { launcher?.update() } catch (e: Exception) { Log.w("SzybkaTV", "Rzędy launchera: ${e.javaClass.simpleName}") } } }
+    private val publish = Runnable { net { if (!playing) try { launcher?.update() } catch (e: Exception) { Log.w("SzybkaTV", "Rzędy launchera: ${e.javaClass.simpleName}"); errors.add(Errors.Area.APP, "Nie udało się odświeżyć rzędów na ekranie głównym telewizora", e) } } }
 
     /** Several changes in a row cause one refresh of the rows on the TV home screen. */
     private fun launcherSoon() { main.removeCallbacks(publish); main.postDelayed(publish, 5_000) }
@@ -285,6 +365,7 @@ class App : Application() {
 
     /** Refreshes whatever is due; [done] after everything. */
     fun refreshDue(done: (() -> Unit)?) = read {
+        if (done == null && SystemClock.elapsedRealtime() - idleSince < IDLE) return@read
         val now = System.currentTimeMillis()
         val due = db.sources().filter { s -> !settings.paused(s.id) && (s.id in interrupted || settings.attempts(s.id).let { Refresh.due(s.updated, it.tried, it.fails, settings.listEvery, now) }) }
         ui {
@@ -293,9 +374,16 @@ class App : Application() {
         }
     }
 
+    companion object {
+        /** After a first failure; a short outage or our own connection that the server still counts should not alarm anyone. */
+        const val RECHECK = 20_000L
+        /** How long after playback a playlist may start refreshing by itself. */
+        const val IDLE = 3 * 60_000L
+    }
+
     /** The TV guide refreshes every 12 hours and after every playlist load. */
     fun refreshGuide() = imports.execute {
         if (guide.isStale && vpn.connected && !playing) try { guide.refresh(); ui { changed(); onStatus?.invoke(status, true) } }
-        catch (e: Exception) { Log.w("SzybkaTV", "Program TV: ${e.javaClass.simpleName}") }
+        catch (e: Exception) { Log.w("SzybkaTV", "Program TV: ${e.javaClass.simpleName}"); errors.add(Errors.Area.GUIDE, "Nie udało się odświeżyć programu TV", e) }
     }
 }

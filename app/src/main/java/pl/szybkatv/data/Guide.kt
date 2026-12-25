@@ -49,6 +49,8 @@ class Guide(private val context: Context, private val db: Db, private val settin
                 } catch (e: Vpn.Blocked) { return } catch (e: Halted) { return } catch (e: Exception) {
                     // The address may contain a login, so only the kind of error goes to the log.
                     Log.w("SzybkaTV", "Program TV $n: ${e.javaClass.simpleName}")
+                    val s = db.sources().firstOrNull { it.xtream && it.login.xmltv() == u.first }
+                    (context as? pl.szybkatv.App)?.errors?.add(Errors.Area.GUIDE, "Nie udało się pobrać programu TV", e, s?.name ?: "dodatkowe źródło", ms = System.currentTimeMillis() - started)
                 } finally { file.delete() }
             }
             db.writableDatabase.execSQL("DELETE FROM guide WHERE src>=${urls.size}")
@@ -176,7 +178,7 @@ class Guide(private val context: Context, private val db: Db, private val settin
             ).use { c -> List(c.count) { c.moveToNext(); Triple(c.getString(0), c.getString(1), Search.foldTitle(Names.norm(c.getString(1)))) } }
             currentAt = at
         }
-        val hits = current.filter { Search.score(text, it.third).rank <= Search.ANY }.distinctBy { it.first }.take(30)
-        return hits.mapNotNull { (key, title) -> db.idOf(key, Kind.LIVE, q)?.let { it to title } }
+        val hits = current.filter { Search.score(text, it.third).rank <= Search.ANY }.distinctBy { it.first }
+        return hits.asSequence().mapNotNull { (key, title) -> db.idOf(key, Kind.LIVE, q)?.let { it to title } }.take(30).toList()
     }
 }

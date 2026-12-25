@@ -223,7 +223,9 @@ class GuideView(activity: Activity, private val picked: (Item?, Slot?) -> Unit, 
             c.drawText(letter, px + (logo - name.measureText(letter)) / 2, middle + name.textSize * 0.35f, name)
         }
         val nx = px + logo + pad
-        c.drawText(short(l.item.name, name, left - gap - pad - nx), nx, middle + name.textSize * 0.35f, name)
+        val tag = app.tag(l.item)
+        c.drawText(short(l.item.name, name, left - gap - pad - nx), nx, if (tag.isEmpty()) middle + name.textSize * 0.35f else middle - context.dp(2), name)
+        if (tag.isNotEmpty()) c.drawText(tag, nx, middle + small.textSize + context.dp(1), small)
 
         c.save()
         c.clipRect(left, y, width, y + high)

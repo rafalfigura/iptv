@@ -23,8 +23,13 @@ object Xtream {
         i.str("genre"), i.str("duration"), i.str("director").let { if (it.isEmpty()) "" else "Reż. $it" },
     ).filter { it.isNotEmpty() }.joinToString("  •  ")
 
-    fun series(s: Source, id: String, db: Db): Details {
-        val root = JSONObject(Net.text(s.login.api("get_series_info", "&series_id=$id"), s.userAgent))
+    fun series(s: Source, id: String, db: Db): Details = read(s, seriesText(s, id), db)
+
+    /** The answer itself, to be kept for when the server does not respond. */
+    fun seriesText(s: Source, id: String): String = Net.turn(s.url, 3_000) { Net.text(s.login.api("get_series_info", "&series_id=$id"), s.userAgent) }
+
+    fun read(s: Source, answer: String, db: Db): Details {
+        val root = JSONObject(answer)
         val info = root.optJSONObject("info") ?: JSONObject()
         val out = ArrayList<Episode>()
         // "episodes" can be an object {"1": […]} or an array of arrays.

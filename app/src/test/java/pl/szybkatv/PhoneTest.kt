@@ -140,7 +140,7 @@ class PhoneTest {
 
     // ---------- Content ----------
 
-    private fun everyPage() = Options.SECTIONS.indices.map { "/?s=$it" } + listOf("/account?id=0", "/account?id=1", "/rows?type=-1", "/rows?type=1", "/categories?kind=0")
+    private fun everyPage() = Options.SECTIONS.indices.map { "/?s=$it" } + listOf("/config", "/errors?a=-1", "/errors?a=1", "/account?id=0", "/account?id=1", "/rows?type=-1", "/rows?type=1", "/categories?kind=0")
 
     @Test fun everySettingIsOnThePageAndNoSecret() {
         join()
@@ -188,6 +188,34 @@ class PhoneTest {
         // Closing the screen means no consent.
         set("remove:1", ""); c.pause(); settle(15); assertEquals(1, app.db.sources().size)
         c.resume(); settle(); cookie = ""; join(); set("remove:1", ""); answer(true); assertTrue(app.db.sources().isEmpty())
+    }
+
+    @Test fun configurationThroughThePhone() {
+        val db = app.db; val two = db.addSource("Drugie", false, "file:x", "", "", "")
+        for ((s, list) in listOf(1L to listOf("Filmy", "Kino", "Sport"), two to listOf("Serial A", "Serial B"))) for (c in list) db.writableDatabase.execSQL("INSERT INTO hidden VALUES(?,?,?)", arrayOf<Any>(s, 1, c))
+        app.settings.minQuality = 2
+        assertFalse("tylko dla wpuszczonego telefonu", "szybka-tv\"" in get("/${pl.szybkatv.data.Config.NAME}").body)
+        join()
+        val r = get("/${pl.szybkatv.data.Config.NAME}"); assertTrue("attachment" in r.header("Content-Disposition") && "json" in r.header("Content-Type")); for (s in secrets) assertFalse(s in r.body)
+        db.unhideAll(); app.settings.minQuality = 0
+        post("/config", "t" to token(), "v" to "nie json", "b" to "/config"); settle(); assertTrue("Nic się nie zmieniło" in get("/config").body)
+        // The accounts have no lists yet, so somebody has to choose.
+        fun load() { assertEquals(303, post("/config", "t" to token(), "v" to r.body, "b" to "/config").code); settle() }
+        load(); assertTrue("Nie wiadomo na pewno" in get("/config").body); assertEquals(0, app.settings.minQuality)
+        post("/config", "t" to token(), "do" to "pick", "p0" to "1", "p1" to "1"); settle(); assertTrue("tylko raz" in get("/config").body)
+        post("/config", "t" to token(), "do" to "pick", "p0" to "1", "p1" to "$two"); settle(); assertTrue("ukryte kategorie 3" in shadowOf(ShadowDialog.getLatestDialog() as AlertDialog).message.toString()); assertEquals("czeka na OK na telewizorze", 0, app.settings.minQuality)
+        answer(true); assertEquals(2, app.settings.minQuality); assertEquals(listOf(3, 2), listOf(1L, two).map { db.hiddenKeys(it).size })
+        assertTrue("Cofnij wczytanie" in get("/config").body); post("/config", "t" to token(), "do" to "undo"); settle(); answer(true); assertEquals(0, app.settings.minQuality); assertEquals(0, db.hiddenKeys(1).size)
+        // Only this address takes a long body, and only from the phone that has been let in.
+        val big = "x".repeat(700_000); assertEquals(303, post("/config", "t" to token(), "v" to big).code); assertEquals(413, post("/set", "t" to token(), "v" to big).code); assertEquals(413, post("/config", "v" to big, jar = "obcy").code)
+    }
+
+    @Test fun errorHistoryOnThePhone() {
+        app.errors.clear(); app.errors.add(Errors.Area.EPISODES, "Nie <udało> się", HttpError(503, 0), "Moje", "Bunt"); app.errors.add(Errors.Area.GUIDE, "Program", java.io.IOException("http://tajny.serwer.example:8080/x?p=tajne-haslo"))
+        assertFalse("Bunt" in get("/${Errors.FILE}").body); join()
+        val p = get("/errors?a=-1").body; assertTrue("Nie &lt;udało&gt; się" in p && "HttpError HTTP 503" in p && "Kopiuj" in p); assertFalse("Bunt" in get("/errors?a=${Errors.Area.GUIDE.ordinal}").body)
+        val f = get("/${Errors.FILE}"); assertTrue("text/plain" in f.header("Content-Type") && "Bunt" in f.body); for (s in secrets) assertFalse(s in f.body || s in p)
+        assertEquals("/errors?a=-1", post("/errors", "t" to token(), "do" to "clear", "b" to "/errors?a=-1").header("Location")); assertTrue(app.errors.list().isEmpty())
     }
 
     @Test fun keyFromThePhone() {

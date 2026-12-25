@@ -132,6 +132,8 @@ class TunnelTest {
         val other = Regex("""java\.net\.(?!URLEncoder|URLDecoder|URI$)|openConnection|openStream|InetAddress|HttpURLConnection|HttpsURLConnection|DefaultHttpDataSource|DefaultDataSource|MediaPlayer|WebView|DownloadManager|DnsResolver|getAllByName|socketFactory|SocketChannel|OkHttpClient\s*\(|OkHttpClient\.Builder""")
         // Health only recognises the kind of error, and Line counts the sockets it takes from the tunnel.
         val allowed = mapOf("Tunnel.kt" to Regex(""), "Health.kt" to Regex("""java\.net\.UnknownHostException ->"""),
+            // The error history recognises kinds of errors as well.
+            "Errors.kt" to Regex("""it is java\.net\.(UnknownHost|Connect)Exception|last is java\.net\.SocketTimeoutException \|\| last is java\.net\.SocketException"""),
             // The phone page only accepts connections from the home network; below, the test makes sure it opens none itself.
             "PhoneServer.kt" to Regex("""^import java\.net\.(Inet4Address|InetAddress|InetSocketAddress|NetworkInterface|ServerSocket|Socket)$|class HomeNet\(val address: InetAddress|fun has\(other: InetAddress\)"""),
             "Line.kt" to Regex("""^import java\.net\.(InetAddress|Socket)$|\.socketFactory\(Sockets\(now\)\)|from\.socketFactory\.createSocket\(\)|= throw UnsupportedOperationException\(\)$"""))

@@ -26,6 +26,14 @@ to `/sdcard/Android/data/pl.szybkatv/files/`. The app reads the file at start an
 Pictures and descriptions from TMDB are optional. Enter a free key in Settings under "Zdjęcia i opisy", or put it in
 `account.json` as `{"tmdb": "YOUR_KEY"}`. Without a key the app shows pictures and descriptions from the provider.
 
+Hidden categories, row order and the other settings can be moved to another device: the phone page saves them to a file
+and loads it back. The file never contains accounts, addresses or keys.
+
+## When something fails
+
+"Historia błędów" in Settings under "O aplikacji" lists recent errors with technical details. Addresses, logins,
+passwords, keys and IP numbers are removed before anything is stored.
+
 ## Updates
 
 Once a day the app checks the releases of this repository and installs a new version after the viewer's OK.

@@ -18,7 +18,7 @@ import java.net.URLEncoder
  * The Movie Database: covers, Polish descriptions, cast. Every answer and every picture goes to disk,
  * at most 1 GB together. The key goes only to [API]: the long one in a header, the short one in a parameter.
  */
-class Tmdb(context: Context, private val settings: Settings) {
+class Tmdb(private val context: Context, private val settings: Settings) {
     private val dir = File(context.cacheDir, "tmdb")
     private val cache: DiskCache = DiskCache(dir, { DiskCache.limitFor(size, dir.usableSpace) })
     private var size = 0L
@@ -29,6 +29,8 @@ class Tmdb(context: Context, private val settings: Settings) {
     val enabled get() = settings.tmdbToken.isNotEmpty() && System.currentTimeMillis() - settings.tmdbBad >= DiskCache.DAY
 
     enum class Check { WORKS, REJECTED, UNKNOWN }
+
+    private fun note(e: Exception) { (context as? pl.szybkatv.App)?.errors?.add(Errors.Area.IMAGES, "Nie udało się pobrać danych z TMDB", e) }
 
     /** Asks TMDB about the key itself, through the tunnel. */
     fun check(key: String): Check = try { ask("/configuration", key).close(); Check.WORKS } catch (e: HttpError) { if (e.code == 401) Check.REJECTED else Check.UNKNOWN } catch (e: IOException) { Check.UNKNOWN }
@@ -65,10 +67,12 @@ class Tmdb(context: Context, private val settings: Settings) {
             // Refusals are not stored; with a request limit we wait as long as the server says.
             if (e.code == 429) pausedUntil = System.currentTimeMillis() + e.retryAfter.coerceIn(1, 600) * 1000
             if (e.code == 401) settings.tmdbBad = System.currentTimeMillis()
+            if (!strict && e.code != 404) note(e)
             hit?.bytes ?: if (strict && e.code != 404) throw e else null
         } catch (e: Vpn.Blocked) {
             hit?.bytes ?: throw e
         } catch (e: IOException) {
+            if (!strict) note(e)
             hit?.bytes ?: if (strict) throw e else null
         }
     }

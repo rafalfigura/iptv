@@ -77,6 +77,17 @@ class Settings(context: Context) {
     fun resetRows(type: Int) = p.edit().putInt("rowMode$type", RowOrder.USED).remove("rowOwn$type").remove("rowPins$type").remove("rowsOff$type").apply()
     private fun keys(name: String): List<String>? = p.getString(name, null)?.let { JSONArray(it) }?.let { a -> List(a.length()) { a.getString(it) } }
 
+    /** Any value by its key, for [Config]. */
+    fun value(key: String, normal: Any): Any = p.all[key]?.takeIf { it.javaClass == normal.javaClass } ?: normal
+    /** Everything at once; false when it could not be stored. A null removes the key. */
+    fun put(all: Map<String, Any?>): Boolean = p.edit().run {
+        for ((k, v) in all) when (v) {
+            null -> remove(k); is Int -> putInt(k, v); is Boolean -> putBoolean(k, v); is String -> putString(k, v)
+            is Set<*> -> putStringSet(k, v.map { "$it" }.toSet())
+        }
+        commit()
+    }
+
     /** History of refresh attempts of one playlist. */
     class Attempts(val fails: Int, val tried: Long, val held: Int, val heldAt: Long)
     private val refresh = context.getSharedPreferences("refresh", Context.MODE_PRIVATE)
@@ -91,10 +102,23 @@ class Settings(context: Context) {
     fun paused(id: Long) = refresh.getBoolean("paused$id", false)
     fun setPaused(id: Long, on: Boolean) = refresh.edit().run { if (on) putBoolean("paused$id", true) else remove("paused$id"); apply() }
 
+    /** Accounts switched off by the viewer. */
+    fun off(): Set<Long> = marked("paused")
+
+    /** Only items marked with the chosen languages are shown from this account; for playlists full of unmarked foreign items. */
+    fun strict(id: Long) = refresh.getBoolean("strict$id", false)
+    fun setStrict(id: Long, on: Boolean) = refresh.edit().run { if (on) putBoolean("strict$id", true) else remove("strict$id"); apply() }
+    fun strict(): Set<Long> = marked("strict")
+    private fun marked(name: String) = refresh.all.keys.mapNotNullTo(HashSet()) { if (it.startsWith(name)) it.substring(name.length).toLongOrNull() else null }
+
+    /** The short mark typed for an account; empty = made from its name. */
+    fun tag(id: Long): String = refresh.getString("tag$id", "")!!
+    fun setTag(id: Long, tag: String) = refresh.edit().run { if (tag.isEmpty()) remove("tag$id") else putString("tag$id", tag); apply() }
+
     /** After a playlist is deleted, everything about it disappears. */
     fun forgetSource(id: Long) {
         setAttempts(id, null)
-        refresh.edit().remove("paused$id").remove("connections$id").apply()
+        refresh.edit().remove("paused$id").remove("connections$id").remove("tag$id").remove("strict$id").apply()
         tracks.edit().apply { tracks.all.keys.filter { it.substringAfter(' ').startsWith("$id:") }.forEach(::remove) }.apply()
     }
 

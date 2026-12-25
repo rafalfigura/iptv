@@ -96,10 +96,15 @@ class UpdateTest {
 
     @Test fun switchedOffMeansSilence() { app.settings.autoUpdate = false; u.auto(); settle(); assertTrue(asked.isEmpty()); u.now(); settle(); assertEquals(Updater.Step.READY, u.step); app.settings.autoUpdate = true }
 
+    @Test fun askingDoesNotWaitForARefresh() {
+        val gate = java.util.concurrent.CountDownLatch(1); app.afterImports { gate.await() }
+        u.now(); settle(); assertEquals(Updater.Step.READY, u.step); gate.countDown()
+    }
+
     @Test fun nothingWithoutVpnOrDuringPlayback() {
-        vpn(false); u.auto(); u.now(); settle(); assertTrue(asked.isEmpty()); assertEquals("Najpierw połącz Surfsharka", u.text)
-        vpn(true); app.setPlaying(this, true); u.auto(); u.now(); settle(); assertTrue(asked.isEmpty()); assertEquals("Najpierw zatrzymaj odtwarzanie", u.text)
-        app.setPlaying(this, false); u.now(); settle(); assertEquals(Updater.Step.READY, u.step)
+        vpn(false); u.auto(); u.now(); settle(); assertTrue(asked.isEmpty()); assertEquals("Sprawdzę, gdy połączy się Surfshark", u.text)
+        vpn(true); app.setPlaying(this, true); u.auto(); u.now(); settle(); assertTrue(asked.isEmpty()); assertEquals("Sprawdzę po zamknięciu odtwarzacza", u.text)
+        app.setPlaying(this, false); u.wish(); settle(); assertEquals(Updater.Step.READY, u.step)
         app.setPlaying(this, true); u.install(); settle(); assertTrue("nigdy w środku oglądania", handed.isEmpty())
     }
 

@@ -17,10 +17,10 @@ object Status {
         Vpn.State.OTHER_VPN -> "usuń inne VPN"
     }
 
-    fun iptv(app: App): String {
-        if (!app.vpn.connected) return "czeka na VPN"
-        val h = app.health ?: return "sprawdzam…"
-        return if (h.ok && !h.partial) "" else h.text.substringAfter(": ").lowercase()
+    /** Only a confirmed problem with an account; with several accounts it starts with the name of the one that fails. */
+    fun iptv(app: App): String = app.trouble?.text.orEmpty().let { t ->
+        val name = t.substringBefore(": ", "")
+        if (name.isEmpty()) t.replaceFirstChar { it.lowercase() } else "$name, " + t.substringAfter(": ").replaceFirstChar { it.lowercase() }
     }
 
     fun openVpn(a: Activity) {

@@ -81,9 +81,10 @@ class Options(private val app: App) {
                 val c = facts.counts[s.id]
                 if (c == null) "…" else "${number(c[0])} TV · ${number(c[1])} filmów · ${number(c[2])} seriali · ${number(facts.categories[s.id] ?: 0)} kategorii"
             })
+            add(switch("strict:${s.id}", "Pokazuj tylko pozycje oznaczone wybranym językiem", "tak", if (app.settings.regions.isEmpty()) "nie, najpierw wybierz język treści" else "nie", { app.settings.strict(s.id) }) { app.settings.setStrict(s.id, it); app.changed() })
             add(Option("account:${s.id}", "Edytuj", Option.Type.LINK))
             add(Option("check:${s.id}", "Sprawdź połączenie", Option.Type.BUTTON, set = { app.checkHealth(); "" }))
-            add(Option("pause:${s.id}", if (app.settings.paused(s.id)) "Wznów" else "Wstrzymaj", Option.Type.BUTTON, set = { pause(s); "" }))
+            add(Option("pause:${s.id}", if (app.settings.paused(s.id)) "Włącz" else "Wyłącz", Option.Type.BUTTON, set = { pause(s); "" }))
             add(Option("remove:${s.id}", "Usuń", Option.Type.BUTTON, ask = { removal(s, many) }, set = { delete(s); "" }))
         }
         add(Option("account:0", "Dodaj konto", Option.Type.LINK))
@@ -91,8 +92,8 @@ class Options(private val app: App) {
 
     private fun refreshing(): List<Option> = buildList {
         val s = app.settings
-        add(Option("refresh", "Odśwież teraz", Option.Type.ACTION, { if (app.isImporting) "trwa…" else "" }, set = {
-            if (!app.vpn.connected) "Najpierw połącz Surfsharka" else { app.refreshAll(); "Odświeżam listę i program TV" }
+        add(Option("refresh", "Odśwież teraz", Option.Type.ACTION, { if (app.isImporting) "${app.status.ifEmpty { "trwa…" }}  ·  OK przerywa" else "" }, set = {
+            if (app.isImporting) { app.stopRefresh(); "Przerywam, zostaje poprzednia lista" } else if (!app.vpn.connected) "Najpierw połącz Surfsharka" else { app.refreshAll(); "Odświeżam listę i program TV" }
         }))
         add(head("Lista kanałów, filmów i seriali"))
         add(choice("listEvery", "Jak często", EVERY, { s.listEvery }, title = "Jak często odświeżać listę?", other = { "co $it h" }) { s.listEvery = it })
@@ -172,11 +173,15 @@ class Options(private val app: App) {
     private fun about(): List<Option> = buildList {
         val u = app.updater
         val ready = u.step == Updater.Step.READY
-        add(info("Wersja") { app.packageManager.getPackageInfo(app.packageName, 0).let { @Suppress("DEPRECATION") "${it.versionName} (${it.versionCode})" } })
+        add(info("Wersja") { app.packageManager.getPackageInfo(app.packageName, 0).let { @Suppress("DEPRECATION") it.versionName.orEmpty() } })
         add(head("Aktualizacja"))
         if (ready) add(Option(INSTALL, "Zainstaluj wersję ${u.version}", Option.Type.ACTION, { u.text }, ask = { Ask("Zainstalować wersję ${u.version}?", "Aplikacja na chwilę się zamknie. Konto, ulubione i historia zostają.", "Zainstaluj") }))
         add(Option("update", "Sprawdź aktualizacje", Option.Type.ACTION, { if (ready) "" else u.text }, set = { u.now(); "" }))
         add(switch("autoUpdate", "Sprawdzaj automatycznie", "tak, raz na dobę", "nie", { app.settings.autoUpdate }) { app.settings.autoUpdate = it })
+        add(head("Przenoszenie ustawień"))
+        add(Option("config", "Konfiguracja na inny telewizor", Option.Type.LINK))
+        add(head("Dla dociekliwych"))
+        add(Option("errors", "Historia błędów", Option.Type.LINK))
         add(head("Skąd są dane"))
         add(info("Okładki i opisy") { if (app.tmdb.enabled) "dostawca i TMDB" else "tylko dostawca, brak klucza TMDB" })
         add(info("Program TV") { "dostawca i dodatkowe źródło" })
@@ -229,7 +234,7 @@ class Options(private val app: App) {
         val h = app.health
         val blocked = app.accounts[s.id]?.let { Health.blockedAccount(it.status) }
         return when {
-            app.settings.paused(s.id) -> "wstrzymane, nic się z nim nie łączy"
+            app.settings.paused(s.id) -> "wyłączone, jego filmy i kanały są ukryte"
             !app.vpn.connected -> "czeka na Surfsharka"
             h == null -> "sprawdzam…"
             blocked != null -> blocked.lowercase()
@@ -242,6 +247,7 @@ class Options(private val app: App) {
 
     private fun pause(s: Source) {
         app.settings.setPaused(s.id, !app.settings.paused(s.id))
+        app.changed()
         app.checkHealth()
         if (app.vpn.connected) app.refreshStale()
     }

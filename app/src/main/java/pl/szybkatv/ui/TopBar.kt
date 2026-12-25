@@ -123,7 +123,8 @@ class TopBar(activity: Activity, hint: TextView, choose: (Int) -> Unit, vpnClick
     }
     val types = TypeSwitch(activity, hint, choose)
     val vpn = Dot(activity, "Surfshark", vpnClick)
-    val iptv = Dot(activity, "IPTV", iptvClick)
+    /** Visible only when an account has a problem. */
+    val iptv = Dot(activity, "IPTV", iptvClick).apply { visible(false) }
     /** Visible only when the new version has already been downloaded. */
     val update = Dot(activity, "Nowa wersja", updateClick).apply { show(ACCENT, ""); contentDescription = "Zainstaluj nową wersję"; visible(false) }
     private val gear = ImageView(activity).apply {

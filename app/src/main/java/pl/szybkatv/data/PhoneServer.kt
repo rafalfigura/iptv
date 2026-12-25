@@ -52,6 +52,8 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
         /** The entrance: [secret] from the QR code, or empty, and then it asks for the digits. */
         fun door(secret: String, message: String): String
         fun file(path: String): Pair<String, String>?
+        /** A file to save on the phone: its name and content; only for a phone that has been let in. */
+        fun download(path: String): Pair<String, String>? = null
     }
 
     private val random = SecureRandom()
@@ -146,7 +148,7 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
             if (headers["origin"] != "http://$host") throw Refused(403)
             if (headers["content-type"]?.substringBefore(';')?.trim() != "application/x-www-form-urlencoded") throw Refused(415)
             val n = headers["content-length"]?.toIntOrNull() ?: throw Refused(411)
-            if (n < 0 || n > BODY) throw Refused(413)
+            if (n < 0 || n > if (first[1] == LONG && inside(headers)) LONG_BODY else BODY) throw Refused(413)
             body = String(ByteArray(n) { next(from).toByte() }, Charsets.UTF_8)
         }
         return Request(first[0], first[1].substringBefore('?'), first[1].substringAfter('?', ""), headers, body)
@@ -158,19 +160,23 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
         site.file(r.path)?.let { (type, text) -> if (r.method == "GET") return send(s, 200, text, type) }
         val form = fields(r.body)
         if (r.method == "POST" && r.path == "/join") return join(s, form)
-        val cookie = r.headers["cookie"].orEmpty().split(';').map { it.trim() }.firstOrNull { it.startsWith("s=") }?.substring(2).orEmpty()
-        val inside = synchronized(this) {
-            (session.isNotEmpty() && same(cookie, session)).also { if (it && "x-poll" !in r.headers) touched = now() }
-        }
+        val inside = inside(r.headers).also { if (it && "x-poll" !in r.headers) synchronized(this) { touched = now() } }
         if (!inside) return if (r.method != "GET") send(s, 403, "") else {
             val typed = r.path.removePrefix("/p/").takeIf { r.path.startsWith("/p/") && Regex("[0-9a-f]{1,64}").matches(it) }.orEmpty()
             send(s, 200, site.door(if (joined) "" else typed, if (joined) "Inny telefon jest już połączony. Na telewizorze wybierz „Nowy kod”." else ""))
         }
         val t = synchronized(this) { token }
+        if (r.method == "GET") site.download(r.path)?.let { (name, text) -> return send(s, 200, text, if (name.endsWith(".json")) "application/json" else "text/plain", "Content-Disposition: attachment; filename=\"$name\"\r\n") }
         if (r.method == "GET") return (if (r.path.startsWith("/p/")) null else site.get(r.path, fields(r.query).mapValues { it.value.first() }, t)).let { if (it == null) go(s, target) else send(s, 200, it) }
         if (!same(form["t"]?.firstOrNull().orEmpty(), t)) return send(s, 403, "")
         val to = site.post(r.path, form) ?: return send(s, 404, "")
         go(s, to)
+    }
+
+    /** The phone that has been let in. */
+    private fun inside(headers: Map<String, String>): Boolean {
+        val cookie = headers["cookie"].orEmpty().split(';').map { it.trim() }.firstOrNull { it.startsWith("s=") }?.substring(2).orEmpty()
+        return synchronized(this) { session.isNotEmpty() && same(cookie, session) }
     }
 
     private fun join(s: Socket, form: Map<String, List<String>>) {
@@ -225,6 +231,9 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
         const val TRIES = 5
         private const val HEAD = 8192
         private const val BODY = 16384
+        /** The only address that takes more: a configuration file with over a thousand hidden categories. */
+        private const val LONG = "/config"
+        private const val LONG_BODY = 2_000_000
         private val ONCE = setOf("host", "origin", "content-length", "content-type", "cookie")
     }
 }

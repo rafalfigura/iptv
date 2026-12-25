@@ -41,7 +41,7 @@ class SettingsTest {
     @Test fun everyOptionHasItsPlace() {
         val a = open()
         val expected = listOf(
-            listOf("serwer.example:80", "jan", "Hasło", "bez terminu", "zajęte 0 z 1", "Edytuj", "Sprawdź połączenie", "Wstrzymaj", "Usuń", "Dodaj konto"),
+            listOf("serwer.example:80", "jan", "Hasło", "bez terminu", "zajęte 0 z 1", "Edytuj", "Sprawdź połączenie", "Wyłącz", "Usuń", "Dodaj konto"),
             listOf("Odśwież teraz", "Jak często", "Dodatkowe źródło", "Kanały z programem"),
             listOf("Publiczny adres IP", "Kraj", "Miasto", "Połączony od", "zawsze włączona", "Otwórz Surfshark"),
             listOf("Następny odcinek", "Pytanie o wznowienie", "Rozmiar napisów", "Tło pod napisami"),

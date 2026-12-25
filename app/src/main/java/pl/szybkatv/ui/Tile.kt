@@ -87,12 +87,16 @@ class Tile(private val app: App, context: Context, private val look: Look, width
     private val tiny = text(11f, bold = false)
     private val large = text(if (poster) 15f else 14.5f, bold = true)
     private val part = RectF()
+    private val mark = text(10f, bold = true)
+    private var tag = ""
+    private var tagWidth = 0f
 
     private var item: Item? = null
     private var picture: Bitmap? = null
     private var name = ""
     private var info = ""
     private var title: StaticLayout? = null
+    private var titleRows = 0
     private var done = 0f
     /** The episode playing right now: has a coloured frame also without focus. */
     var current = false
@@ -111,9 +115,11 @@ class Tile(private val app: App, context: Context, private val look: Look, width
     /** The big title is needed only without a picture, and its layout is the most expensive part of binding. */
     private fun layoutTitle() {
         val full = item?.name.orEmpty()
-        if (picture != null || title?.text?.toString() == full) return
+        val rows = if (tag.isNotEmpty() && !poster) 2 else 3
+        if (picture != null || title?.text?.toString() == full && titleRows == rows) return
+        titleRows = rows
         title = StaticLayout.Builder.obtain(full, 0, full.length, large, (box.width() - 2 * if (poster) pad else dp(27f)).toInt())
-            .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).build()
+            .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(rows).setEllipsize(TextUtils.TruncateAt.END).build()
     }
 
     /** The picture this tile would show for [i]. */
@@ -123,6 +129,9 @@ class Tile(private val app: App, context: Context, private val look: Look, width
     /** [note] replaces the ordinary line of details. */
     fun bind(i: Item?, now: Programme? = null, note: String? = null) {
         item = i
+        // Episodes have no type icon and no account mark: they all come from one account.
+        tag = if (icon) app.tag(i) else ""
+        tagWidth = if (tag.isEmpty()) 0f else mark.measureText(tag) + dp(9f)
         val live = i?.kind == Kind.LIVE
         val full = i?.name.orEmpty()
         val more = when {
@@ -136,7 +145,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         // Hours only in full: cut in half they say nothing.
         val fits = if (live && now != null && tiny.measureText(more) > room) now.title else more
         info = TextUtils.ellipsize(fits, tiny, room, TextUtils.TruncateAt.END).toString()
-        contentDescription = if (i == null) "…" else listOf(KIND_LABEL[i.kind], full, more).filter { it.isNotEmpty() }.joinToString(", ")
+        contentDescription = if (i == null) "…" else listOf(KIND_LABEL[i.kind], full, more, tag).filter { it.isNotEmpty() }.joinToString(", ")
         if (i == null) { app.images.forget(this); show(null) } else app.images.art(this, art(i))
         layoutTitle()
         invalidate()
@@ -150,6 +159,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         else if (poster) {
             c.drawBitmap(p, box.left, box.top, copy)
             icon(c, i.kind)
+            tag(c)
             bar(c, box.left + dp(4f), box.top + pictureH - dp(8f), box.right - dp(4f))
             tiny.color = DIM
             val y = box.top + pictureH + dp(3f) - small.fontMetrics(0)
@@ -158,6 +168,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         } else {
             c.drawBitmap(p, box.left, box.top, copy)
             icon(c, i.kind)
+            tag(c)
             tiny.color = Color.WHITE
             foot(c, name)
         }
@@ -183,14 +194,17 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         icon(c, i.kind)
         tiny.color = DIM
         val bottom = foot(c, if (logo != null) name else "")
-        val middle = (box.top + dp(3f) + bottom) / 2
-        if (logo != null) c.drawBitmap(logo, box.centerX() - logo.width / 2f, maxOf(box.top + dp(3f), middle - logo.height / 2f), copy)
+        // Without a picture the title starts below the account mark.
+        val top = box.top + dp(if (logo == null && !poster && tag.isNotEmpty()) 26f else 3f)
+        val middle = (top + bottom) / 2
+        if (logo != null) c.drawBitmap(logo, box.centerX() - logo.width / 2f, maxOf(top, middle - logo.height / 2f), copy)
         else title?.let {
             c.save()
-            c.translate(box.centerX() - it.width / 2f, maxOf(box.top + dp(3f), middle - it.height / 2f))
+            c.translate(box.centerX() - it.width / 2f, maxOf(top, middle - it.height / 2f))
             it.draw(c)
             c.restore()
         }
+        tag(c)
     }
 
     /** Text and the bar at the bottom edge; returns where they start. */
@@ -212,6 +226,15 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         fill.color = ACCENT
         part.set(left, top, right, top + dp(4f))
         part.right = left + maxOf(dp(4f), (right - left) * done.coerceAtMost(1f)); c.drawRoundRect(part, r, r, fill)
+    }
+
+    /** The account mark in the corner opposite the type icon. */
+    private fun tag(c: Canvas) {
+        if (tag.isEmpty()) return
+        val right = box.right - dp(5f); val y = box.top + dp(5f)
+        fill.color = 0xB30E1116.toInt()
+        part.set(right - tagWidth, y, right, y + dp(20f)); c.drawRoundRect(part, dp(5f), dp(5f), fill)
+        c.drawText(tag, right - tagWidth + dp(4.5f), y + dp(10f) - (mark.fontMetrics(0) + mark.fontMetrics(1)) / 2, mark)
     }
 
     private fun icon(c: Canvas, kind: Int) {

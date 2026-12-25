@@ -91,6 +91,15 @@ class VersionTest {
         db.forgetPlayed(listOf(other.key)); assertEquals(0, db.item(again.id)!!.pos); assertTrue(show(q(cat = Query.RECENT)).isEmpty())
     }
 
+    @Test fun upgradeNumbersTheGroups() {
+        films(); val before = show(q(Kind.MOVIE)).map { it.id }; val versions = db.versions(before[0]).toList(); assertEquals(2, versions.size)
+        val sql = db.writableDatabase
+        sql.execSQL("DROP INDEX version_n"); sql.execSQL("CREATE TABLE old AS SELECT item,grp,rank FROM version"); sql.execSQL("DROP TABLE version")
+        sql.execSQL("CREATE TABLE version(item INTEGER PRIMARY KEY,grp TEXT NOT NULL,rank INTEGER NOT NULL)"); sql.execSQL("INSERT INTO version SELECT * FROM old")
+        db.onUpgrade(sql, 7, 8); db.regrouped()
+        assertEquals(before, show(q(Kind.MOVIE)).map { it.id }); assertEquals(versions, db.versions(before[0]).toList())
+    }
+
     @Test fun upgradeKeepsListsAndState() {
         films(); val key = show(q(Kind.MOVIE)).first().key; db.setFavourite(key, true)
         val sql = db.writableDatabase

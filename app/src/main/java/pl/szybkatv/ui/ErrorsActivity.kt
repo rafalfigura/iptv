@@ -1,0 +1,91 @@
+package pl.szybkatv.ui
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.TextView
+import pl.szybkatv.data.Errors
+
+/** What went wrong lately: a list with the newest at the top, OK shows technical details. */
+class ErrorsActivity : Activity() {
+    private var area: Errors.Area? = null
+    private var all = emptyList<Errors.Entry>()
+    private lateinit var filter: TextView
+    private lateinit var clear: TextView
+    private lateinit var empty: TextView
+    private lateinit var list: StableList
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        filter = button("Obszar: wszystkie") {
+            val names = listOf("wszystkie") + Errors.Area.entries.map { it.label }
+            Dialogs.pick(this, "Który obszar pokazać?", names.toTypedArray(), (area?.ordinal ?: -1) + 1) { area = Errors.Area.entries.getOrNull(it - 1); filter.text = "Obszar: ${names[it]}"; load() }
+        }
+        clear = button("Wyczyść historię") {
+            AlertDialog.Builder(this).setTitle("Wyczyścić historię błędów?").setMessage("Znikną wszystkie wpisy, ze wszystkich obszarów.")
+                .setPositiveButton("Wyczyść") { _, _ -> app.read { app.errors.clear(); app.ui { filter.requestFocus(); load() } } }.setNegativeButton("Anuluj", null).show()
+        }
+        empty = label("", 15f, DIM, lines = 3)
+        list = StableList(this).apply {
+            adapter = Adapter
+            setOnItemClickListener { _, _, pos, _ -> details(all[pos]) }
+        }
+        setContentView(column().apply {
+            setBackgroundColor(BG)
+            setPadding(dp(30), dp(18), dp(30), dp(12))
+            addView(row().apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(label("Historia błędów", 18f, bold = true), params(0, WRAP, 1f))
+                addView(filter, params(WRAP, WRAP, right = dp(6)))
+                addView(clear)
+            })
+            addView(label("Ostatnie ${Errors.DAYS} dni, najwyżej ${Errors.MAX} wpisów. Bez adresów, loginów i haseł. OK pokazuje szczegóły.", 13f, DIM), params(MATCH, WRAP, top = dp(8), bottom = dp(6), left = dp(4)))
+            addView(empty, params(MATCH, WRAP, top = dp(20), left = dp(4)))
+            addView(list, params(MATCH, 0, 1f))
+        })
+        filter.requestFocus()
+        load(first = true)
+    }
+
+    private fun load(first: Boolean = false) {
+        val a = area
+        app.read {
+            val found = app.errors.list(a)
+            app.ui {
+                if (isDestroyed || a != area) return@ui
+                all = found
+                Adapter.notifyDataSetChanged()
+                empty.text = if (found.isNotEmpty()) "" else if (a == null) "Nie ma żadnych błędów." else "W tym obszarze nie ma błędów."
+                empty.visible(found.isEmpty()); list.visible(found.isNotEmpty())
+                if (first && found.isNotEmpty()) list.post { list.requestFocus() }
+            }
+        }
+    }
+
+    private fun details(e: Errors.Entry) {
+        AlertDialog.Builder(this).setTitle(e.text).setMessage(listOf(e.area.label + if (e.about().isEmpty()) "" else "  ·  ${e.about()}",
+            if (e.count > 1) "razy: ${e.count}\npierwszy: ${Errors.stamp(e.first)}\nostatni: ${Errors.stamp(e.last)}" else Errors.stamp(e.last), e.detail).joinToString("\n\n")).setPositiveButton("Zamknij", null).show()
+    }
+
+    private val Adapter = object : BaseAdapter() {
+        override fun getCount() = all.size
+        override fun getItem(position: Int) = all[position]
+        override fun getItemId(position: Int) = all[position].id
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val v = convertView ?: column().apply {
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                addView(row().apply { addView(label(size = 12f, color = DIM), params(0, WRAP, 1f)); addView(label(size = 12f, color = DIM)) })
+                addView(label(size = 15f, lines = 1), params(MATCH, WRAP, top = dp(2)))
+            }
+            val e = all[position]
+            val top = (v as ViewGroup).getChildAt(0) as ViewGroup
+            (top.getChildAt(0) as TextView).text = listOf(e.area.label, e.about()).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            (top.getChildAt(1) as TextView).text = e.whenText()
+            (v.getChildAt(1) as TextView).text = e.text
+            return v
+        }
+    }
+}

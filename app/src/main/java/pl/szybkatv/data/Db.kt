@@ -16,7 +16,7 @@ import pl.szybkatv.core.RowOrder
  * The whole playlist lives in local SQLite. An import runs in one transaction, and thanks to WAL
  * the screen keeps reading the previous version of the playlist all the time.
  */
-class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
+class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.enableWriteAheadLogging()
@@ -29,8 +29,9 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
         val state = db.rawQuery("PRAGMA table_info(state)", null).map { it.getString(1) }
         if (state.isNotEmpty() && "watch" !in state) db.execSQL("ALTER TABLE state ADD COLUMN watch INTEGER NOT NULL DEFAULT 0")
         neutralNames(db)
+        numbered(db)
         if (oldVersion >= 5) return
-        if (oldVersion == 2) SCHEMA.filter { "TABLE version(" in it || "TABLE choice(" in it }.forEach(db::execSQL)
+        if (oldVersion == 2) SCHEMA.filter { "TABLE version(" in it || "TABLE choice(" in it || "INDEX version_n" in it }.forEach(db::execSQL)
         if (oldVersion in 2..4) {
             // Full names from the provider arrive with the next refresh; until then everything that exists stays.
             if (oldVersion < 4) db.execSQL("ALTER TABLE item ADD COLUMN raw TEXT NOT NULL DEFAULT ''")
@@ -47,6 +48,17 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
         val kept = existing intersect keep
         for (sql in SCHEMA) if (Regex("TABLE (\\w+)").find(sql)?.groupValues?.get(1) !in kept) db.execSQL(sql)
         db.execSQL("UPDATE source SET updated=0")
+    }
+
+    /** Groups of versions get numbers, because sorting a hundred thousand names slowed down every start. */
+    private fun numbered(db: SQLiteDatabase) {
+        val columns = db.rawQuery("PRAGMA table_info(version)", null).map { it.getString(1) }
+        if (columns.isEmpty() || "n" in columns) return
+        db.execSQL("ALTER TABLE version ADD COLUMN n INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE INDEX version_grp ON version(grp)")
+        db.execSQL("UPDATE version SET n=(SELECT MIN(w.item) FROM version w WHERE w.grp=version.grp)")
+        db.execSQL("DROP INDEX version_grp")
+        SCHEMA.filter { "INDEX version_n" in it }.forEach(db::execSQL)
     }
 
     /** Old automatic account names change once to neutral ones; names typed by the viewer stay. */
@@ -167,18 +179,42 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
     /** Call after committing a transaction that changed the groups. */
     fun regrouped() { cached = null }
 
-    fun groups(): Groups = cached ?: run {
-        val out = ArrayList<LongArray>()
-        val row = ArrayList<Long>()
-        var name = ""
-        readableDatabase.rawQuery("SELECT item,grp FROM version ORDER BY grp,rank", null).use { c ->
-            while (c.moveToNext()) {
-                if (c.getString(1) != name) { if (row.size > 1) out += row.toLongArray(); row.clear(); name = c.getString(1) }
-                row += c.getLong(0)
-            }
-        }
-        if (row.size > 1) out += row.toLongArray()
-        Groups(out).also { cached = it }
+    /** Versions from all accounts, switched off ones too, because progress and favourites are shared with them. For playing and showing use [versions]. */
+    fun groups(): Groups = cached ?: readableDatabase.rawQuery("SELECT item,n FROM version ORDER BY n,rank", null).use { c ->
+        val items = LongArray(c.count); val group = LongArray(items.size)
+        while (c.moveToNext()) { items[c.position] = c.getLong(0); group[c.position] = c.getLong(1) }
+        Groups.sorted(items, group)
+    }.also { cached = it }
+
+    // --- switched off accounts ---
+
+    /** Accounts that are switched off: their items stay in the database but nothing shows or plays them. */
+    var off: () -> Set<Long> = { emptySet() }
+    /** Accounts showing only items marked with one of the chosen languages, without the unmarked ones. */
+    var strict: () -> Set<Long> = { emptySet() }
+
+    /** Which of [ids] belong to accounts that are switched off. */
+    private fun asleep(ids: Collection<Long>): Set<Long> {
+        val off = off()
+        if (off.isEmpty() || ids.isEmpty()) return emptySet()
+        return readableDatabase.rawQuery("SELECT id FROM item WHERE id IN (${ids.joinToString(",")}) AND source IN (${off.joinToString(",")})", null).map { it.getLong(0) }.toSet()
+    }
+
+    /** Versions from accounts that are switched on, from the best one; when there are none, just [id]. */
+    fun versions(id: Long): LongArray {
+        val all = groups().versions(id)
+        if (all.size < 2) return all
+        val asleep = asleep(all.asList())
+        return if (asleep.isEmpty()) all else all.filter { it !in asleep }.toLongArray().let { if (it.isEmpty()) longArrayOf(id) else it }
+    }
+
+    /** Items from a switched off account give way to the best version from another one; without such a version they are left out. */
+    fun awake(ids: LongArray): LongArray {
+        val gone = asleep(ids.asList())
+        if (gone.isEmpty()) return ids
+        val g = groups()
+        val asleep = gone + asleep(gone.flatMap { g.versions(it).asList() })
+        return ids.toList().mapNotNull { id -> if (id !in gone) id else g.versions(id).firstOrNull { it !in asleep } }.toLongArray()
     }
 
     /** Counts the groups again. First only title hashes, because on a big playlist full names would not fit in memory. */
@@ -205,11 +241,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
         }
         val chosen = db.rawQuery("SELECT grp,key FROM choice", null).map { it.getString(0) to it.getString(1) }.toMap()
         val group = Merge.keys(all)
-        db.compileStatement("INSERT INTO version VALUES(?,?,?)").use { ins ->
+        db.compileStatement("INSERT INTO version(item,grp,rank,n) VALUES(?,?,?,?)").use { ins ->
             for ((name, versions) in all.groupBy { group.getValue(it.id) }) {
                 if (versions.size < 2) continue
                 Merge.order(versions, versions.firstOrNull { keys[it.id] == chosen[name] }?.id ?: -1).forEachIndexed { rank, e ->
-                    ins.bindLong(1, e.id); ins.bindString(2, name); ins.bindLong(3, rank.toLong()); ins.executeInsert()
+                    ins.bindLong(1, e.id); ins.bindString(2, name); ins.bindLong(3, rank.toLong()); ins.bindLong(4, versions[0].id); ins.executeInsert()
                 }
             }
         }
@@ -222,7 +258,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
         db.beginTransactionNonExclusive()
         try {
             db.execSQL("INSERT OR REPLACE INTO choice(grp,key) SELECT v.grp,i.key FROM version v JOIN item i ON i.id=v.item WHERE v.item=$id")
-            db.execSQL("UPDATE version SET rank=CASE WHEN item=$id THEN 0 ELSE rank+1 END WHERE grp=(SELECT grp FROM version WHERE item=$id)")
+            db.execSQL("UPDATE version SET rank=CASE WHEN item=$id THEN 0 ELSE rank+1 END WHERE n=(SELECT n FROM version WHERE item=$id)")
             db.setTransactionSuccessful()
         } finally { db.endTransaction(); regrouped() }
     }
@@ -239,7 +275,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
 
     /** The version watched last: a series returns to it, because only that one knows the watched episodes. */
     fun continued(id: Long): Long = readableDatabase.rawQuery(
-        "SELECT i.id FROM item i JOIN state s ON s.key=i.key WHERE i.id IN (${groups().versions(id).joinToString(",")}) AND s.played>0 ORDER BY s.played DESC LIMIT 1", null
+        "SELECT i.id FROM item i JOIN state s ON s.key=i.key WHERE i.id IN (${versions(id).joinToString(",")}) AND s.played>0 ORDER BY s.played DESC LIMIT 1", null
     ).map { it.getLong(0) }.firstOrNull() ?: id
 
     /** Without items whose other version has already been watched. */
@@ -253,15 +289,24 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
 
     /** How many tiles fewer each category has after merging versions. */
     private fun extra(where: String, args: List<String>): Map<Long, Int> = if (groups().isEmpty) emptyMap() else readableDatabase.rawQuery(
-        "SELECT i.cat,COUNT(*)-COUNT(DISTINCT v.grp) FROM version v CROSS JOIN item i ON i.id=v.item WHERE $where GROUP BY i.cat", args.toTypedArray()
+        "SELECT i.cat,COUNT(*)-COUNT(DISTINCT v.n) FROM item i CROSS JOIN version v ON v.item=i.id WHERE $where GROUP BY i.cat", args.toTypedArray()
     ).map { it.getLong(0) to it.getInt(1) }.toMap()
 
     // --- browsing ---
 
-    fun filters(q: Query, args: MutableList<String>, regions: Boolean = true, hidden: Boolean = false): String {
-        val sb = StringBuilder(" AND i.cat NOT IN (SELECT id FROM category WHERE ${if (hidden) "0" else "hidden=1"}")
-        if (!q.adult) sb.append(" OR adult=1")
+    /** [few]: another condition already leaves few items, so the category index must not be used instead of it. */
+    fun filters(q: Query, args: MutableList<String>, regions: Boolean = true, hidden: Boolean = false, few: Boolean = false): String {
+        val off = off()
+        // A list of visible categories instead of hidden ones lets the database go straight to them.
+        val sb = StringBuilder(" AND ${if (few) "+" else ""}i.cat IN (SELECT id FROM category WHERE ${if (hidden) "1" else "hidden=0"}")
+        if (!q.adult) sb.append(" AND adult=0")
+        if (off.isNotEmpty()) sb.append(" AND source NOT IN (").append(off.joinToString(",")).append(')')
         sb.append(')')
+        val strict = if (q.regions.isEmpty()) emptySet() else strict()
+        if (strict.isNotEmpty()) {
+            sb.append(" AND (i.region IN (").append(q.regions.joinToString(",") { "?" }).append(") OR i.cat NOT IN (SELECT id FROM category WHERE source IN (").append(strict.joinToString(",")).append(")))")
+            args += q.regions
+        }
         if (regions && q.regions.isNotEmpty()) {
             // Without a marked language it is not known to be foreign, so such items stay.
             sb.append(" AND i.region IN ('','MULTI',").append(q.regions.joinToString(",") { "?" }).append(')')
@@ -270,6 +315,8 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
         if (q.minQuality > 0) sb.append(" AND (i.quality=0 OR i.quality>=").append(q.minQuality).append(')') // without a mark it is not known to be poor quality
         return sb.toString()
     }
+
+    private fun awakeOnly(table: String) = off().let { if (it.isEmpty()) "" else " AND $table.source NOT IN (${it.joinToString(",")})" }
 
     fun kinds(q: Query) = if (q.kind == Query.ANY) "i.kind IN (0,1,2)" else "i.kind=${q.kind}"
 
@@ -287,7 +334,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
     /** Categories of which the screen shows less than half: the name, how many are on the playlist, how many are visible and what disappeared. */
     fun shrunk(q: Query): List<String> {
         val shown = categories(q, hidden = true).associateBy { it.id }
-        val before = categories(Query(Query.ANY, Query.ALL, emptySet(), 0, 0, true), hidden = true)
+        val before = categories(Query(Query.ANY, Query.ALL, emptySet(), 0, 0, true))
         val raw = readableDatabase.rawQuery("SELECT cat,COUNT(*) FROM item GROUP BY cat", null).map { it.getLong(0) to it.getInt(1) }.toMap()
         return before.mapNotNull { c ->
             val all = raw[c.id] ?: 0
@@ -306,21 +353,23 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
             return Mix.interleave(listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES).map { ids(q.with(it), limit) })
         if (q.category == Query.ADDED) return addedIds(q, 30, if (limit < 0) 500 else limit)
         val args = ArrayList<String>()
+        // Items from switched off accounts drop out only below, so there is no limit before that.
+        val all = off().isNotEmpty()
         val sql = when {
             q.category == Query.FAVOURITES || q.category == Query.WATCH ->
                 "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.${if (q.category == Query.WATCH) "watch" else "fav"}>0 AND ${kinds(q)}" +
                     (if (q.adult) "" else " AND i.cat NOT IN (SELECT id FROM category WHERE adult=1)") + " GROUP BY i.key ORDER BY s.${if (q.category == Query.WATCH) "watch" else "fav"} DESC,i.id"
             q.category == Query.RECENT ->
                 "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND ${kinds(q)}" +
-                    (if (q.adult) "" else " AND i.cat NOT IN (SELECT id FROM category WHERE adult=1)") + " GROUP BY i.key ORDER BY s.played DESC LIMIT ${wider(if (limit < 0) 100 else limit)}"
+                    (if (q.adult) "" else " AND i.cat NOT IN (SELECT id FROM category WHERE adult=1)") + " GROUP BY i.key ORDER BY s.played DESC" + if (all) "" else " LIMIT ${wider(if (limit < 0) 100 else limit)}"
             else -> "SELECT i.id FROM item i WHERE ${kinds(q)}" +
                 (if (q.category >= 0) " AND i.cat=${q.category}" else "") + filters(q, args) + order(q.sort)
         }
-        val out = readableDatabase.rawQuery(if (limit < 0 || " LIMIT " in sql) sql else "$sql LIMIT ${wider(limit)}", args.toTypedArray()).use { c ->
+        val out = readableDatabase.rawQuery(if (limit < 0 || " LIMIT " in sql || all && q.category < Query.ALL) sql else "$sql LIMIT ${wider(limit)}", args.toTypedArray()).use { c ->
             LongArray(c.count) { c.moveToNext(); c.getLong(0) }
         }
         // Recently played holds the version that was really watched.
-        return groups().merged(out, first = q.category == Query.RECENT).cut(limit)
+        return groups().merged(if (q.category < Query.ALL) awake(out) else out, first = q.category == Query.RECENT).cut(if (limit < 0 && q.category == Query.RECENT) 100 else limit)
     }
 
     /** A reserve for versions that disappear after merging. */
@@ -375,7 +424,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
     fun idOf(key: String, kind: Int, f: Query): Long? {
         val args = arrayListOf(key)
         return readableDatabase.rawQuery(
-            "SELECT i.id FROM item i WHERE i.key=? AND i.kind=$kind" + filters(f, args) + " LIMIT 1", args.toTypedArray()
+            "SELECT i.id FROM item i WHERE i.key=? AND i.kind=$kind" + filters(f, args, few = true) + " LIMIT 1", args.toTypedArray()
         ).map { it.getLong(0) }.firstOrNull()
     }
 
@@ -400,7 +449,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
 
     private fun recommended(f: Query, without: List<Long>, limit: Int): List<Long> {
         val cats = readableDatabase.rawQuery(
-            "SELECT i.cat FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND i.kind IN (1,2) " +
+            "SELECT i.cat FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND i.kind IN (1,2)${awakeOnly("i")} " +
                 "GROUP BY i.cat ORDER BY COUNT(*) DESC,MAX(s.played) DESC LIMIT 5", null
         ).map { it.getLong(0) }
         val skip = if (without.isEmpty()) "" else " AND i.id NOT IN (${without.joinToString(",")})"
@@ -423,10 +472,10 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
     fun addedIds(q: Query, days: Int, limit: Int): LongArray {
         val now = System.currentTimeMillis() / 1000
         val args = ArrayList<String>()
-        val kinds = if (q.kind == Query.ANY) "i.kind IN (1,2)" else "i.kind=${q.kind}"
+        val kinds = if (q.kind == Query.ANY) "+i.kind IN (1,2)" else "+i.kind=${q.kind}"
         return readableDatabase.rawQuery(
             "SELECT i.id FROM item i WHERE i.added>${now - days * 86400L} AND i.added<=${now + 86400} AND $kinds" +
-                filters(q, args) + " ORDER BY i.added DESC,i.id DESC LIMIT ${wider(limit)}", args.toTypedArray()
+                filters(q, args, few = true) + " ORDER BY i.added DESC,i.id DESC LIMIT ${wider(limit)}", args.toTypedArray()
         ).use { c -> LongArray(c.count) { c.moveToNext(); c.getLong(0) } }.let { groups().merged(it).cut(limit) }
     }
 
@@ -454,7 +503,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
 
     /** All categories, hidden ones too, for the selection screen: name, number of items and whether hidden. */
     fun allCategories(kind: Int): List<Pair<Category, Boolean>> = extra("i.kind=$kind", emptyList()).let { extra -> readableDatabase.rawQuery(
-        "SELECT c.id,c.name,(SELECT COUNT(*) FROM item i WHERE i.kind=c.kind AND i.cat=c.id),c.kind,c.hidden FROM category c WHERE c.kind=$kind ORDER BY c.id", null
+        "SELECT c.id,c.name,(SELECT COUNT(*) FROM item i WHERE i.kind=c.kind AND i.cat=c.id),c.kind,c.hidden FROM category c WHERE c.kind=$kind${awakeOnly("c")} ORDER BY c.id", null
     ).map { Category(it.getLong(0), it.getString(1), it.getInt(2) - (extra[it.getLong(0)] ?: 0), it.getInt(3)) to (it.getInt(4) == 1) } }
 
     fun setHidden(ids: Collection<Long>, hidden: Boolean) {
@@ -496,7 +545,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
 
     /** Languages present on the playlists with the number of items. */
     fun regions(): List<Pair<String, Int>> = readableDatabase.rawQuery(
-        "SELECT region,COUNT(*) FROM item GROUP BY region ORDER BY COUNT(*) DESC", null
+        "SELECT region,COUNT(*) FROM item i WHERE 1${awakeOnly("i")} GROUP BY region ORDER BY COUNT(*) DESC", null
     ).map { it.getString(0) to it.getInt(1) }
 
     fun counts(source: Long): IntArray {
@@ -614,6 +663,26 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
         db.execSQL("UPDATE category SET hidden=1 WHERE id=$id")
     }
 
+    /** Categories of playlist [source] as "kind:raw name" with their numbers. */
+    fun categoryKeys(source: Long): Map<String, Long> = readableDatabase.rawQuery("SELECT kind,raw,id FROM category WHERE source=$source", null).map { "${it.getInt(0)}:${it.getString(1)}" to it.getLong(2) }.toMap()
+    /** Hidden categories, also those that are not on the playlist now. */
+    fun hiddenKeys(source: Long): Set<String> = readableDatabase.rawQuery("SELECT kind,raw FROM hidden WHERE source=$source", null).map { "${it.getInt(0)}:${it.getString(1)}" }.toSet()
+
+    /** Replaces the hidden categories of the given playlists; an exception from [also] takes everything back. */
+    fun replaceHidden(all: Map<Long, Set<String>>, also: () -> Unit) {
+        val db = writableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            for ((source, keys) in all) {
+                db.execSQL("DELETE FROM hidden WHERE source=$source")
+                for (k in keys) db.execSQL("INSERT OR IGNORE INTO hidden(source,kind,raw) VALUES(?,?,?)", arrayOf<Any>(source, k.substringBefore(':').toInt(), k.substringAfter(':')))
+                db.execSQL("UPDATE category SET hidden=EXISTS(SELECT 1 FROM hidden h WHERE h.source=category.source AND h.kind=category.kind AND h.raw=category.raw) WHERE source=$source")
+            }
+            also()
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
     fun hiddenCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM hidden", null).map { it.getInt(0) }.first()
 
     fun unhideAll() {
@@ -651,7 +720,8 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 7) {
             "CREATE INDEX programme_at ON programme(src,channel,start)",
             "CREATE TABLE guideurl(source INTEGER NOT NULL,url TEXT NOT NULL,PRIMARY KEY(source,url))",
             // Versions of the same thing (only groups of at least two) and the version chosen manually.
-            "CREATE TABLE version(item INTEGER PRIMARY KEY,grp TEXT NOT NULL,rank INTEGER NOT NULL)",
+            "CREATE TABLE version(item INTEGER PRIMARY KEY,grp TEXT NOT NULL,rank INTEGER NOT NULL,n INTEGER NOT NULL DEFAULT 0)",
+            "CREATE INDEX version_n ON version(n,rank)",
             "CREATE TABLE choice(grp TEXT PRIMARY KEY,key TEXT NOT NULL)",
             "CREATE TABLE showlast(key TEXT PRIMARY KEY,last TEXT NOT NULL)",
             // Descriptions and cast of items somebody has already looked at on screen.

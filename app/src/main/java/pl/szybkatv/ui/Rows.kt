@@ -25,6 +25,7 @@ import pl.szybkatv.data.Query
 class Row(val id: String, val title: String, val look: Look?, val category: Category? = null, var items: List<Item>? = null, val notes: List<String>? = null, /** Key for pinning and arranging. */ val key: String = "") {
     var now: Map<String, Programme> = emptyMap()
     var asked = false
+    var pinned = false
     /** The last selected tile and the scroll offset, so that the row remembers its place. */
     var focus = -1
     var scroll: Parcelable? = null
@@ -252,7 +253,7 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
             (itemView as ViewGroup).apply {
                 layoutParams = LayoutParams(MATCH, WRAP)
                 clipChildren = false
-                addView(title, params(MATCH, WRAP, left = context.dp(30), top = context.dp(5), bottom = context.dp(3)))
+                addView(title, params(WRAP, WRAP, left = context.dp(30), top = context.dp(5), bottom = context.dp(3)))
                 addView(list, params(MATCH, context.dp(look.height)))
             }
             list.layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false).apply { initialPrefetchItemCount = look.columns }
@@ -275,6 +276,7 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
             if (row !== r) save()
             row = r
             title.text = r.title
+            title.pin(r.pinned)
             list.last = r.focus
             tiles.show(r)
             val s = r.scroll

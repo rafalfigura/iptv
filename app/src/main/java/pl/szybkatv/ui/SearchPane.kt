@@ -232,7 +232,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     }
 
     private fun fill(i: Item, info: Info?) {
-        meta.text = listOf(KIND_LABEL[i.kind], Tile.meta(i), i.region, info?.line.orEmpty(), why(i.id)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        meta.text = listOf(KIND_LABEL[i.kind], app.tag(i), Tile.meta(i), i.region, info?.line.orEmpty(), why(i.id)).filter { it.isNotEmpty() }.joinToString("  ·  ")
         plot.text = info?.plot.orEmpty()
         val people = info?.people.orEmpty()
         castTitle.visible(people.isNotEmpty())

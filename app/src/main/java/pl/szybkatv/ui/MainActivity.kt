@@ -28,6 +28,8 @@ class MainActivity : Activity() {
     private lateinit var warning: Strip
     private lateinit var status: TextView
     private lateinit var empty: TextView
+    /** Leads to the accounts when there is nothing to show without them. */
+    private lateinit var blank: View
     private lateinit var rows: RowsView
     private lateinit var results: SearchPane
     private var seenVersion = -1
@@ -42,7 +44,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         started = SystemClock.elapsedRealtime()
         val hint = label("", 11f, bold = true).apply { setPadding(dp(8), dp(2), dp(8), dp(2)); background = box(0xFF35507C.toInt(), 5); visible(false) }
-        bar = TopBar(this, hint, ::chooseType, { Status.openVpn(this) }, { app.checkHealth() }, { Install.start(this) }) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        bar = TopBar(this, hint, ::chooseType, { Status.openVpn(this) }, ::openAccounts, { Install.start(this) }) { startActivity(Intent(this, SettingsActivity::class.java)) }
         warning = Strip(this).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
             setBackgroundColor(0xFF3A1D22.toInt())
@@ -53,6 +55,7 @@ class MainActivity : Activity() {
         }
         status = label("", 13f, ACCENT).apply { setPadding(dp(30), dp(4), dp(30), 0); visible(false) }
         empty = label("", 17f, DIM, lines = 0).apply { gravity = android.view.Gravity.CENTER; setPadding(dp(80), 0, dp(80), 0); visible(false) }
+        blank = button("Otwórz ustawienia") { openAccounts() }.apply { visible(false) }
         rows = RowsView(this, RowActions(::open, ::hold, ::random, ::holdRow,
             { r -> startActivity(Intent(this, GridActivity::class.java).putExtra("kind", r.category?.kind ?: app.settings.type)
                 .putExtra("category", r.category?.id ?: when (r.id) { "recent" -> Query.RECENT; "fav" -> Query.FAVOURITES; "watch" -> Query.WATCH; else -> Query.ADDED }).putExtra("title", r.category?.name ?: if (r.id == "watch") "Do obejrzenia" else r.title)) },
@@ -90,6 +93,7 @@ class MainActivity : Activity() {
                 addView(FrameLayout(context).apply {
                     addView(rows, FrameLayout.LayoutParams(MATCH, MATCH))
                     addView(empty, FrameLayout.LayoutParams(MATCH, MATCH))
+                    addView(blank, FrameLayout.LayoutParams(WRAP, WRAP, android.view.Gravity.CENTER).apply { topMargin = dp(70) })
                     addView(results, FrameLayout.LayoutParams(MATCH, MATCH))
                 }, params(MATCH, 0, 1f))
             })
@@ -115,7 +119,8 @@ class MainActivity : Activity() {
 
     /** A tile from the TV home screen: a channel plays, a film and a series show details, and from "Continue watching" ([resume]) they play at once. */
     private fun fromLauncher(id: Long, resume: Boolean) = app.read {
-        val item = app.db.item(id) ?: return@read
+        // The launcher may still show an item of an account that has just been switched off.
+        val item = app.db.awake(longArrayOf(id)).firstOrNull()?.let(app.db::item) ?: return@read
         app.ui {
             if (isDestroyed) return@ui
             if (item.kind == Kind.LIVE || resume) Play.click(this, item, ask = false) else startActivity(Intent(this, DetailActivity::class.java).putExtra("id", id))
@@ -160,7 +165,7 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private val checkLoop = object : Runnable { override fun run() { app.checkHealth(); if (app.vpn.connected) app.refreshStale(); app.updater.auto(); handler.postDelayed(this, 5 * 60_000L) } }
+    private val checkLoop = object : Runnable { override fun run() { app.checkHealth(); if (app.vpn.connected) app.refreshStale(); app.updater.auto(); handler.postDelayed(this, if (app.trouble == null) 5 * 60_000L else 60_000L) } }
     private val hideStatus = Runnable { if (!app.isImporting) showStatus("") }
     private val minute = object : Runnable { override fun run() { rows.tick(); handler.postDelayed(this, 60_000) } }
 
@@ -174,13 +179,22 @@ class MainActivity : Activity() {
         if (u.step == pl.szybkatv.data.Updater.Step.INSTALLING) showStatus(u.text) else if (status.text.startsWith("Instaluję")) showStatus("")
     }
 
+    /** The state of every account with its description; the check runs again at once. */
+    private fun openAccounts() {
+        app.checkHealth()
+        app.settings.section = 0
+        startActivity(Intent(this, SettingsActivity::class.java))
+    }
+
     private fun showLink() {
         val vpn = Status.vpn(app)
         val ok = app.vpn.connected
         val wait = app.vpn.state == pl.szybkatv.data.Vpn.State.CHECKING
         bar.vpn.show(if (vpn.isEmpty()) GOOD else if (ok || wait) WAIT else BAD, vpn)
         val iptv = Status.iptv(app)
-        bar.iptv.show(if (iptv.isEmpty()) GOOD else if (app.health == null || app.health?.ok == true) WAIT else BAD, iptv)
+        if (iptv.isEmpty() && bar.iptv.isFocused) bar.types.selected.requestFocus()
+        if (iptv.isNotEmpty()) bar.iptv.show(if (app.trouble?.partial == true) WAIT else BAD, iptv)
+        bar.iptv.visible(iptv.isNotEmpty())
         val off = !ok && !wait
         if (off) (warning.getChildAt(0) as TextView).text = when (app.vpn.state) {
             pl.szybkatv.data.Vpn.State.DISCONNECTED -> "Surfshark rozłączony. Odtwarzanie i pobieranie są wstrzymane."
@@ -212,15 +226,18 @@ class MainActivity : Activity() {
         app.read {
             if (n != request) return@read
             val home = Home.load(app.db, app.guide, app.settings, q)
-            val sources = app.db.sources().size
+            val all = app.db.sources()
+            val sources = if (all.isEmpty()) 0 else if (all.all { app.settings.paused(it.id) }) -1 else all.size
             app.ui { if (n == request && !isDestroyed) show(home, q, same, sources, light) }
         }
     }
 
+    /** [sources]: how many accounts there are; -1 when all of them are switched off. */
     private fun show(h: Home, q: Query, keep: Boolean, sources: Int, light: Boolean) {
         val any = h.rows.any { it.category != null }
         val ids = HashSet<String>()
         val list = ArrayList<Row>()
+        val pins = app.settings.rowPins(q.kind)
         if (any) for (e in h.rows) {
             val c = e.category
             // The same category from two playlists has one key, but these are two rows.
@@ -236,13 +253,17 @@ class MainActivity : Activity() {
             }
         }
         if (q.kind == Kind.LIVE) list.firstOrNull { it.look == Look.CHANNEL }?.lead = 1
+        for (r in list) r.pinned = r.key in pins
         list += Row("end", "", null)
         val first = started > 0
         rows.show(list, q, keep, light)
         empty.visible(!any)
+        blank.visible(!any && sources <= 0)
+        if (blank.isShown && (currentFocus == null || rows.hasFocus())) blank.requestFocus()
         empty.text = when {
             app.isImporting -> "Lista jeszcze się wczytuje…"
-            sources == 0 -> "Dodaj listę w ustawieniach (zębatka u góry)."
+            sources == 0 -> "Dodaj konto w ustawieniach."
+            sources < 0 -> "Wszystkie konta są wyłączone, więc ich filmy i kanały są ukryte. Włącz konto w ustawieniach."
             !app.vpn.connected -> "Lista wczyta się po połączeniu z Surfsharkiem."
             q.regions.isNotEmpty() || q.minQuality > 0 -> "Nic nie pasuje do wybranych języków i jakości. Zmień je w ustawieniach."
             else -> "Lista jest pusta."
@@ -297,7 +318,7 @@ class MainActivity : Activity() {
         val on = searching
         rows.visible(!on)
         results.visible(on)
-        if (on) { empty.visible(false); results.search(bar.search.text.toString(), Home.query(app.settings), wait) }
+        if (on) { empty.visible(false); blank.visible(false); results.search(bar.search.text.toString(), Home.query(app.settings), wait) }
         else { results.cancel(); if (seenVersion != app.dataVersion) reload(keep = true) }
     }
 

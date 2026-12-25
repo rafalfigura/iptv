@@ -10,6 +10,9 @@ import java.util.Date
 /** Answers the question "does IPTV work": checks the account and the server, always through the VPN. */
 class Health(val ok: Boolean, val text: String, /** Only some of the playlists work. */ val partial: Boolean = false) {
     companion object {
+        /** Only these; any other word in capitals might be a login. */
+        private val ERRNO = Regex("""\b(ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENETDOWN|ENONET|EPIPE|EPERM|EACCES|EADDRNOTAVAIL|EBADF|EINVAL|EMFILE|ENOSPC|ENOENT|EPROTO|ENOTCONN|EAI_[A-Z]+)\b""")
+
         /** Description of an account on which nothing will play; null when the account is fine. */
         fun blockedAccount(status: String): String? = when {
             status.equals("Expired", true) -> "Konto wygasło"
@@ -23,9 +26,12 @@ class Health(val ok: Boolean, val text: String, /** Only some of the playlists w
             var bad: Health? = null
             var good: Health? = null
             for (s in sources) {
+                var failure: Exception? = null
+                val from = android.os.SystemClock.elapsedRealtime()
                 val h = try { one(context, s, account) } catch (e: Halted) { throw e } catch (e: Vpn.Blocked) { Health(false, "Czeka na Surfsharka") }
-                catch (e: IOException) { Log.i("SzybkaTV", "IPTV: " + why(e)); Health(false, e.message?.takeIf { it.startsWith("Serwer") } ?: "Serwer nie odpowiada") }
-                catch (e: org.json.JSONException) { Health(false, "Serwer odpowiada błędnie") }
+                catch (e: IOException) { Log.i("SzybkaTV", "IPTV: " + why(e)); failure = e; Health(false, e.message?.takeIf { it.startsWith("Serwer") } ?: "Serwer nie odpowiada") }
+                catch (e: org.json.JSONException) { Log.i("SzybkaTV", "IPTV: odpowiedź to nie dane konta"); failure = e; Health(false, "Serwer odpowiada błędnie") }
+                if (!h.ok && h.text != "Czeka na Surfsharka") (context as? pl.szybkatv.App)?.errors?.add(Errors.Area.ACCOUNT, h.text, failure, s.name, ms = android.os.SystemClock.elapsedRealtime() - from)
                 if (h.ok) good = good ?: h
                 else bad = bad ?: Health(false, if (sources.size > 1) "${s.name}: ${h.text}" else h.text)
             }
@@ -37,19 +43,21 @@ class Health(val ok: Boolean, val text: String, /** Only some of the playlists w
             x.javaClass.simpleName + when (x) {
                 is HttpError -> " HTTP ${x.code}"
                 is java.net.UnknownHostException -> if (x.message == "Nie ma serwera o tej nazwie") " (nie ma takiej nazwy)" else " (DNS nie odpowiada)"
-                else -> Regex("""\bE[A-Z]{4,}\b""").find(x.message.orEmpty())?.let { " " + it.value }.orEmpty()
+                else -> ERRNO.find(x.message.orEmpty())?.let { " " + it.value }.orEmpty()
             }
         }
 
         private fun one(context: Context, s: Source, account: (Long, Account) -> Unit): Health {
             s.localFile(context)?.let { return if (it.exists()) Health(true, "Działa") else Health(false, "Brak pliku listy") }
             if (!s.xtream) { Net.open(s.url, s.userAgent, 10_000).close(); return Health(true, "Działa") }
-            val u = JSONObject(Net.text(s.login.api(), s.userAgent)).optJSONObject("user_info")
+            val u = JSONObject(Net.turn(s.url, 60_000) { Net.text(s.login.api(), s.userAgent) }).optJSONObject("user_info")
                 ?: return Health(false, "Serwer odpowiada błędnie")
             if (u.optString("auth") != "1") return Health(false, "Zły login lub hasło")
-            account(s.id, Account.of(u))
+            val a = Account.of(u)
+            account(s.id, a)
             val status = u.optString("status")
             blockedAccount(status)?.let { return Health(false, it) }
+            if (a.full) return Health(false, "Konto zajęte (${a.active} z ${a.max})")
             val until = u.optString("exp_date").toLongOrNull()
                 ?.let { ", do " + DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it * 1000)) }.orEmpty()
             return Health(true, "Działa$until")

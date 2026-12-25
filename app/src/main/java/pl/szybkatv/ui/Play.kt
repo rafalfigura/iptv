@@ -5,28 +5,96 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.widget.Toast
 import pl.szybkatv.App
+import pl.szybkatv.core.DiskCache
 import pl.szybkatv.core.Kind
+import pl.szybkatv.core.Seek
+import pl.szybkatv.data.Account
 import pl.szybkatv.data.Details
 import pl.szybkatv.data.Episode
+import pl.szybkatv.data.Errors
+import pl.szybkatv.data.Halted
+import pl.szybkatv.data.HttpError
 import pl.szybkatv.data.Item
+import pl.szybkatv.data.Vpn
 import pl.szybkatv.data.Xtream
 
 /** The one place playback starts from. */
 object Play {
     fun open(activity: Activity) = activity.startActivity(Intent(activity, PlayerActivity::class.java))
 
+    /** What the server gave, or why it gave nothing. [show] is the version it comes from; [why] may also accompany a saved, older list. */
+    class Fetched(val show: Item, val details: Details?, val why: String = "")
+
     /** Off the main thread; null when the server does not answer. */
-    fun details(app: App, i: Item): Details? {
-        val source = app.db.source(i.source) ?: return null
-        return try {
-            when {
-                !source.xtream -> Details("", "", if (i.kind == Kind.SERIES) app.db.episodes(i.id) else emptyList())
-                i.kind == Kind.SERIES -> Xtream.series(source, i.url, app.db)
-                else -> Xtream.movie(source, i.url)
-            }
+    fun details(app: App, i: Item): Details? = fetch(app, i, others = false).details
+
+    /**
+     * Asks the account server, once more after a calm pause when the network failed, then reaches for the list saved last time,
+     * and finally for the same thing on another account that is switched on.
+     */
+    fun fetch(app: App, i: Item, others: Boolean = true): Fetched {
+        val source = app.db.source(i.source) ?: return Fetched(i, null, "Tego konta już nie ma.")
+        if (!source.xtream) return Fetched(i, carried(i, Details("", "", if (i.kind == Kind.SERIES) app.db.episodes(i.id) else emptyList())))
+        // The account data is a part of the key, because the answer belongs to it.
+        val key = "${i.key} ${source.url} ${source.user}"
+        var why = ""
+        var from = 0L
+        for (attempt in 1..2) try {
+            from = android.os.SystemClock.elapsedRealtime()
+            if (i.kind != Kind.SERIES) return Fetched(i, Xtream.movie(source, i.url))
+            val text = Xtream.seriesText(source, i.url)
+            val d = Xtream.read(source, text, app.db)
+            if (d.episodes.isNotEmpty()) app.episodes.put(key, text.toByteArray(), DiskCache.DAY)
+            return Fetched(i, carried(i, d))
         } catch (e: Exception) {
-            null
+            android.util.Log.i("SzybkaTV", "Odcinki, konto ${source.id}, próba $attempt: ${pl.szybkatv.data.Health.why(e)}")
+            why = reason(source.name, e)
+            app.errors.add(if (i.kind == Kind.SERIES) Errors.Area.EPISODES else Errors.Area.ACCOUNT, if (i.kind == Kind.SERIES) "Nie udało się pobrać odcinków" else "Nie udało się pobrać opisu", e, source.name, i.name,
+                ms = android.os.SystemClock.elapsedRealtime() - from, attempt = attempt)
+            if (attempt == 2 || !again(e)) break
+            Thread.sleep(PAUSE)
         }
+        if (i.kind == Kind.SERIES) app.episodes.get(key)?.let { hit ->
+            try { return Fetched(i, carried(i, Xtream.read(source, hit.bytes.toString(Charsets.UTF_8), app.db)), "$why Pokazuję listę odcinków zapisaną wcześniej.") } catch (e: Exception) { }
+        }
+        if (others) for (o in app.db.versions(i.id)) {
+            val other = app.db.item(o)?.takeIf { it.source != i.source } ?: continue
+            fetch(app, other, others = false).let { if (it.details?.episodes?.isNotEmpty() == true || it.details != null && i.kind != Kind.SERIES) return it }
+        }
+        return Fetched(i, null, why)
+    }
+
+    private const val PAUSE = 1_500L
+
+    /** Whether a second question makes sense: not when the server has clearly said no or Surfshark is off. */
+    private fun again(e: Exception) = when (e) {
+        is Vpn.Blocked, is Halted -> false
+        is HttpError -> e.code >= 500 || Account.limitCode(e.code)
+        else -> true
+    }
+
+    /** Without the server address. */
+    fun reason(account: String, e: Exception): String = when {
+        e is Vpn.Blocked -> "Surfshark nie jest połączony."
+        e is Halted -> "Konto „$account” jest zajęte przez odtwarzanie."
+        e is HttpError && Account.limitCode(e.code) -> "Konto „$account” jest zajęte przez inne połączenie."
+        e is HttpError && Account.refusal(e.code) -> "Serwer konta „$account” odmówił dostępu (kod ${e.code})."
+        e is HttpError -> "Serwer konta „$account” odpowiedział kodem ${e.code}."
+        e is org.json.JSONException -> "Serwer konta „$account” odpowiedział błędnie."
+        else -> "Serwer konta „$account” nie odpowiada."
+    }
+
+    /**
+     * A series watched on another account that is now switched off: this version does not know those episodes,
+     * so the one watched last there gets its position and the series goes on from it.
+     */
+    fun carried(show: Item, d: Details): Details {
+        if (show.kind != Kind.SERIES || show.episode.isEmpty() || d.episodes.any { it.played > 0 }) return d
+        val done = Seek.done(show.pos, show.dur)
+        return Details(d.plot, d.info, d.episodes.map { e ->
+            if ("S${e.season} O${e.number}" != show.episode) e
+            else Episode(e.season, e.number, e.title, e.url, e.key, e.userAgent, e.referer, if (done) 0 else show.pos, show.dur, e.seen || done, Episode.ELSEWHERE, e.image)
+        }, d.cast)
     }
 
     fun queue(show: Item, all: List<Episode>) = all.map {
@@ -45,24 +113,34 @@ object Play {
      * a series starts from the next episode. [live] are the channels the remote then jumps through.
      * Without [ask] a film and a series start from the stopping point without a question.
      */
+    private var loading = 0L
+
     fun click(activity: Activity, i: Item, live: List<Long> = listOf(i.id), ask: Boolean = true) {
         val app = activity.app
         if (i.kind == Kind.LIVE) {
             PlayQueue.live(live.toLongArray(), live.indexOf(i.id).coerceAtLeast(0))
             return open(activity)
         }
-        if (i.kind == Kind.SERIES) Toast.makeText(activity, "Wczytuję odcinki…", Toast.LENGTH_SHORT).show()
-        app.net {
+        if (i.kind == Kind.SERIES) {
+            // Pressing OK again and again would only make a longer queue of the same questions.
+            if (loading == i.id) return
+            loading = i.id
+            Toast.makeText(activity, "Wczytuję odcinki…", Toast.LENGTH_SHORT).show()
+        }
+        app.soon {
             if (i.kind == Kind.MOVIE) {
-                val p = PlayQueue.of(app, i) ?: return@net
-                return@net app.ui { if (!activity.isDestroyed) { PlayQueue.vod(listOf(p), 0, ask = ask); open(activity) } }
+                val p = PlayQueue.of(app, i) ?: return@soon
+                return@soon app.ui { if (!activity.isDestroyed) { PlayQueue.vod(listOf(p), 0, ask = ask); open(activity) } }
             }
-            val show = app.db.item(app.db.continued(i.id)) ?: i
-            val all = details(app, show)?.episodes
+            val got = fetch(app, app.db.item(app.db.continued(i.id)) ?: i)
+            val show = got.show
+            val all = got.details?.episodes
             val e = all?.let(::next)
             app.ui {
+                loading = 0
                 if (activity.isDestroyed) return@ui
-                if (all == null) Toast.makeText(activity, "Nie udało się pobrać odcinków", Toast.LENGTH_LONG).show()
+                if (all == null) AlertDialog.Builder(activity).setTitle("Nie udało się pobrać odcinków").setMessage(got.why)
+                    .setPositiveButton("Spróbuj ponownie") { _, _ -> click(activity, i, live, ask) }.setNegativeButton("Zamknij", null).show()
                 else if (e == null) Toast.makeText(activity, "Ten serial nie ma jeszcze odcinków", Toast.LENGTH_LONG).show()
                 else { PlayQueue.vod(queue(show, all), all.indexOf(e), ask = ask); open(activity) }
             }

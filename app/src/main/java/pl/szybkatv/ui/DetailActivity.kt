@@ -28,6 +28,8 @@ class DetailActivity : Activity() {
     private var details: Details? = null
     private var opened = false
     private var line = ""
+    /** The version the episodes come from; another account when the first one does not answer. */
+    private var from: Item? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -94,7 +96,7 @@ class DetailActivity : Activity() {
         item = i
         title.text = i.name
         app.images.load(poster, i.cover, dp(200), dp(300), i.tmdb)
-        meta.text = listOf(Tile.meta(i), line).filter { it.isNotEmpty() }.joinToString("\n")
+        meta.text = listOf(about(i), line).filter { it.isNotEmpty() }.joinToString("\n")
         val focused = buttons.indexOfChild(buttons.focusedChild)
         buttons.removeAllViews()
         fun add(text: String, act: () -> Unit) = buttons.addView(button(text, act), params(WRAP, WRAP, right = dp(8)))
@@ -118,18 +120,33 @@ class DetailActivity : Activity() {
         if (i.kind == Kind.MOVIE || focused >= 0) buttons.getChildAt(focused.coerceIn(0, buttons.childCount - 1)).requestFocus()
     }
 
-    private fun fetch(i: Item) = app.net {
-        val result = Play.details(app, i)
-        val info = app.infos.load(i)
+    private fun about(i: Item) = listOf(app.tag(i), Tile.meta(i)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+
+    /** Only when episodes could not be fetched. */
+    private fun retry(i: Item) {
+        for (n in 0 until buttons.childCount) if (buttons.getChildAt(n).tag == RETRY) return
+        buttons.addView(button("Spróbuj ponownie") { message.text = "Wczytuję…"; message.visible(true); fetch(i) }.apply { tag = RETRY }, params(WRAP, WRAP, right = dp(8)))
+        buttons.getChildAt(buttons.childCount - 1).requestFocus()
+    }
+
+    private fun fetch(i: Item): Unit = app.soon {
+        val got = Play.fetch(app, i)
+        val result = got.details
+        // A description may wait; episodes should not.
+        if (i.kind == Kind.SERIES && result != null) app.ui { if (!isDestroyed) { from = got.show; details = result; if (result.episodes.isNotEmpty()) showSeasons(result.episodes) } }
+        val info = app.infos.load(i, result.takeIf { got.why.isEmpty() && got.show.id == i.id }, asked = true)
         app.ui {
             if (isDestroyed) return@ui
             message.text = when {
-                result == null && i.kind == Kind.SERIES && details == null -> "Nie udało się pobrać odcinków. Wróć i spróbuj ponownie."
+                result == null && i.kind == Kind.SERIES && details == null -> "Nie udało się pobrać odcinków. ${got.why}"
+                result != null && i.kind == Kind.SERIES && got.why.isNotEmpty() -> got.why
                 result != null && i.kind == Kind.SERIES && result.episodes.isEmpty() -> "Ten serial nie ma jeszcze odcinków na liście."
                 else -> ""
             }
             message.visible(message.text.isNotEmpty())
-            if (result == null) return@ui
+            if (result == null) { if (i.kind == Kind.SERIES && details == null) retry(i); return@ui }
+            for (n in 0 until buttons.childCount) buttons.getChildAt(n)?.takeIf { it.tag == RETRY }?.let { b -> val had = b.isFocused; buttons.removeView(b); if (had) buttons.getChildAt(0)?.requestFocus() }
+            from = got.show
             details = result
             cast.removeAllViews()
             for (p in info?.people.orEmpty()) cast.addView(button(p.name) {
@@ -140,7 +157,7 @@ class DetailActivity : Activity() {
             plot.text = text
             plot.visible(text.isNotEmpty())
             line = info?.line.orEmpty().ifEmpty { result.info }
-            meta.text = listOf(Tile.meta(i), line).filter { it.isNotEmpty() }.joinToString(if (i.kind == Kind.SERIES) "  ·  " else "\n")
+            meta.text = listOf(about(i), line).filter { it.isNotEmpty() }.joinToString(if (i.kind == Kind.SERIES) "  ·  " else "\n")
             if (result.episodes.isNotEmpty()) showSeasons(result.episodes)
         }
     }
@@ -158,9 +175,11 @@ class DetailActivity : Activity() {
     }
 
     private fun playEpisode(chosen: Episode) {
-        val show = item ?: return
+        val show = from ?: item ?: return
         val all = details?.episodes ?: return
         PlayQueue.vod(Play.queue(show, all), all.indexOf(chosen).coerceAtLeast(0), ask = true)
         Play.open(this)
     }
+
+    private companion object { const val RETRY = "retry" }
 }

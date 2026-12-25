@@ -173,6 +173,8 @@ class SettingsActivity : Activity() {
         val id = o.id.substringAfter(':', "").toLongOrNull() ?: 0
         when {
             o.id == "vpn" -> Status.openVpn(this)
+            o.id == "config" -> PhoneActivity.open(this, "/config")
+            o.id == "errors" -> startActivity(Intent(this, ErrorsActivity::class.java))
             o.id == "rows" -> OrderActivity.open(this, app.settings.type)
             o.id == "categories" -> startActivity(Intent(this, CategoriesActivity::class.java))
             o.id == "account:0" -> startActivity(Intent(this, SourcesActivity::class.java))

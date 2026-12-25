@@ -17,13 +17,14 @@ class Infos(private val db: Db, private val tmdb: Tmdb) {
     ).use { c -> if (c.moveToFirst()) Info(c.getString(0), c.getString(1), Person.list(c.getString(2)), c.getString(3)) else null }
 
     /** Call on a network thread. */
-    fun load(i: Item): Info? {
+    /** [known] is the server's answer when the caller has already asked it; [asked] says that it did, also in vain. */
+    fun load(i: Item, known: Details? = null, asked: Boolean = false): Info? {
         if (i.kind == Kind.LIVE) return null
         saved(i.key)?.let { return it }
         var blocked = false
         val a = try { (listOf(i.name) + i.others).firstNotNullOfOrNull { tmdb.about(i.kind, it, i.year, i.number) } } catch (e: Vpn.Blocked) { blocked = true; null }
         val source = db.source(i.source)
-        val x = if (blocked || source?.xtream != true) null else try {
+        val x = if (known != null) known else if (asked) { blocked = true; null } else if (blocked || source?.xtream != true) null else try {
             if (i.kind == Kind.SERIES) Xtream.series(source, i.url, db) else Xtream.movie(source, i.url)
         } catch (e: IOException) { blocked = true; null } catch (e: JSONException) { null }
         val info = Info(

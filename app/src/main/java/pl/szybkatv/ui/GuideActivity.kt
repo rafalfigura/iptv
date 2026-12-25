@@ -70,7 +70,7 @@ class GuideActivity : Activity() {
             val have = app.guide.have()
             // Channels without a guide at the end, the order in both parts unchanged.
             val ids = (all.filter { it in have } + all.filter { it !in have }).toLongArray()
-            val start = old ?: intent.getLongExtra("id", -1).takeIf { it >= 0 }?.let { id -> if (id in ids) id else app.db.groups().versions(id).firstOrNull { it in ids } } ?: app.db.ids(ask(Query.RECENT), 100).firstOrNull { it in ids } ?: -1
+            val start = old ?: intent.getLongExtra("id", -1).takeIf { it >= 0 }?.let { id -> if (id in ids) id else app.db.versions(id).firstOrNull { it in ids } } ?: app.db.ids(ask(Query.RECENT), 100).firstOrNull { it in ids } ?: -1
             until = app.guide.until()
             android.util.Log.i("SzybkaTV", "Program TV: ${ids.size} kanałów, ${all.count { it in have }} z programem, ${(until - now) / 3600_000} h naprzód, ${System.currentTimeMillis() - now} ms")
             app.db.ids(Query(Kind.LIVE, category, setOf("PL"), 0, Query.SORT_LIST, q.adult)).let { pl -> android.util.Log.i("SzybkaTV", "Program TV, polskie: ${pl.size}, z programem ${pl.count { it in have }}") }

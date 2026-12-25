@@ -30,7 +30,7 @@ private const val PLATE = 0xFFD3D9E2.toInt()
  * Posters and logos: memory, then disk (shared with TMDB, up to 1 GB together), then network. [ImageQueue] sets the order:
  * the selected tile, the rest of its row, the rest of the screen, and only then what may show up in a moment.
  */
-class Images(context: Context, private val tmdb: Tmdb) {
+class Images(private val context: Context, private val tmdb: Tmdb) {
     private val main = Handler(Looper.getMainLooper())
     private val memory = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -149,6 +149,8 @@ class Images(context: Context, private val tmdb: Tmdb) {
     private fun note(url: String, e: Exception) {
         val host = if (url.startsWith("tmdb")) "tmdb.org" else android.net.Uri.parse(url).host.orEmpty()
         android.util.Log.i("SzybkaTV", "Okładka: ${(e.cause ?: e).javaClass.simpleName} ${(e as? HttpError)?.code ?: ""} ${if (KNOWN.any(host::endsWith)) host else "inny serwer"}")
+        // Which picture it was is not worth it: there are hundreds of them.
+        (context as? pl.szybkatv.App)?.errors?.add(pl.szybkatv.data.Errors.Area.IMAGES, "Nie udało się pobrać obrazka", e, title = "serwer: " + (KNOWN.firstOrNull(host::endsWith)?.substringBefore('.') ?: "inny"))
     }
 
     /** [spare] is a second address when the first does not work; "tmdb:…" means a cover from TMDB. */

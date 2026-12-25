@@ -40,6 +40,7 @@ import pl.szybkatv.core.Stall
 import pl.szybkatv.core.Tracks
 import pl.szybkatv.data.Account
 import pl.szybkatv.data.Episode
+import pl.szybkatv.data.Errors
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Source
@@ -211,11 +212,11 @@ class PlayerActivity : Activity() {
         val r = ++request
         app.read {
             val item = PlayQueue.load(app, i)
-            val (pos, dur) = if (item == null || PlayQueue.isLive) 0L to 0L else app.db.state(item.key).let { it.first to it.second }
+            val (pos, dur) = if (item == null || PlayQueue.isLive) 0L to 0L else app.db.state(item.key).let { s -> item.part?.takeIf { it.played == pl.szybkatv.data.Episode.ELSEWHERE && s.second == 0L }?.let { it.pos to it.dur } ?: (s.first to s.second) }
             val played = if (item == null || PlayQueue.isLive) 0L else app.db.played(item.key)
             val own = item?.show ?: item?.item
             val from = own?.let { app.db.source(it.source) }?.takeIf { it.xtream }
-            val all = if (own == null) emptyList() else app.db.groups().versions(own.id).let { if (it.size < 2) emptyList() else app.db.itemsInOrder(it.asList()) }
+            val all = if (own == null) emptyList() else app.db.versions(own.id).let { if (it.size < 2) emptyList() else app.db.itemsInOrder(it.asList()) }
             app.ui {
                 if (r != request || player == null) return@ui
                 versions = all
@@ -293,6 +294,10 @@ class PlayerActivity : Activity() {
         override fun onPlayerError(error: PlaybackException) {
             val http = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
             Log.i("SzybkaTV", "Błąd: ${current?.title}: ${error.errorCodeName}${if (http != null) " HTTP $http" else ""}, próba ${retries + 1}, po ${SystemClock.elapsedRealtime() - since} ms")
+            val item = current
+            app.errors.add(Errors.Area.PLAY, reason(error), error, account?.name.orEmpty(), listOf(item?.title.orEmpty(), item?.episode.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "),
+                ms = SystemClock.elapsedRealtime() - (if (since > 0) since else playingFrom.takeIf { it > 0 } ?: SystemClock.elapsedRealtime()), attempt = retries + 1,
+                code = "kod: ${error.errorCodeName} (${error.errorCode})" + if (http != null) ", HTTP $http" else "", more = if (started) "obraz już był" else "przed obrazem")
             if (!app.vpn.connected) return ui.say(blocked())
             handle(error, http)
         }
@@ -350,7 +355,7 @@ class PlayerActivity : Activity() {
     private fun ended() {
         if (retries < reconnects) { retries++; reopen(1000) }
         else if (account != null && !checked) askAccount(null) { ended() }
-        else if (!nextSource()) ui.say("Kanał przestał nadawać.")
+        else { app.errors.add(Errors.Area.PLAY, "Kanał przestał nadawać", account = account?.name.orEmpty(), title = current?.title.orEmpty()); if (!nextSource()) ui.say("Kanał przestał nadawać.") }
     }
 
     /** Is the account playing somewhere else? At most one question per item, with the stream closed. */
@@ -375,6 +380,7 @@ class PlayerActivity : Activity() {
 
     /** Other sources of the same account would refuse too, so nothing more is tried automatically. */
     private fun busy() {
+        app.errors.add(Errors.Area.PLAY, "Konto jest używane gdzie indziej", account = account?.name.orEmpty(), title = current?.title.orEmpty())
         feed.close(player)
         handler.removeCallbacksAndMessages(RETRY)
         handler.removeCallbacks(slow)
@@ -452,8 +458,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun versionName(i: Item): String {
-        // Sources of one channel are always from the same country, so the quality is enough.
-        fun name(x: Item) = listOf(if (PlayQueue.isLive) "" else x.region, Quality.label(x.quality)).filter { it.isNotEmpty() }.joinToString(" · ")
+        // Sources of one channel are always from the same country, so the account and the quality are enough.
+        fun name(x: Item) = listOf(app.tag(x), if (PlayQueue.isLive) "" else x.region, Quality.label(x.quality)).filter { it.isNotEmpty() }.joinToString(" · ")
         val same = versions.filter { name(it) == name(i) }
         val number = if (same.size > 1 || name(i).isEmpty()) "${same.indexOfFirst { it.id == i.id } + 1}" else ""
         return listOf(name(i), number).filter { it.isNotEmpty() }.joinToString(" ")

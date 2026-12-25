@@ -28,7 +28,7 @@ object Epg {
     private fun ask(app: App, item: Item, done: (String) -> Unit) {
         app.net {
             val source = app.db.source(item.source)
-            val list = if (source?.xtream == true) try { Xtream.epg(source, item.url) } catch (e: Exception) { emptyList() } else emptyList()
+            val list = if (source?.xtream == true) try { Xtream.epg(source, item.url) } catch (e: Exception) { app.errors.add(pl.szybkatv.data.Errors.Area.GUIDE, "Nie udało się pobrać programu kanału", e, source.name, item.name); emptyList() } else emptyList()
             app.ui {
                 cache[item.key] = list
                 done(text(list))

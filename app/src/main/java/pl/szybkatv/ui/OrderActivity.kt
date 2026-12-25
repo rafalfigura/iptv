@@ -21,6 +21,7 @@ import pl.szybkatv.data.RowEdit
 class OrderActivity : Activity() {
     private var type = Query.ANY
     private var rows = ArrayList<Home.Entry>()
+    private var pins = emptySet<String>()
     private var lifted = false
     private var moved = false
     private var movedWatch = false
@@ -69,6 +70,7 @@ class OrderActivity : Activity() {
             app.ui {
                 if (t != type || isDestroyed) return@ui
                 rows = ArrayList(found)
+                pins = app.settings.rowPins(t).toSet()
                 refresh()
                 if (first) list.post { list.requestFocus(); list.setSelection(rows.indexOfFirst { it.key == wanted }.coerceAtLeast(0)) }
             }
@@ -146,11 +148,11 @@ class OrderActivity : Activity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val v = convertView ?: row().apply {
                 setPadding(dp(14), dp(9), dp(14), dp(9))
-                addView(label(size = 16f), params(0, WRAP, 1f)); addView(label(size = 13f, color = DIM))
+                addView(row().apply { addView(label(size = 16f)) }, params(0, WRAP, 1f)); addView(label(size = 13f, color = DIM))
             }
             val r = rows.getOrNull(position)
             val up = lifted && position == list.selectedItemPosition
-            ((v as ViewGroup).getChildAt(0) as TextView).run { text = r?.let { if (it.count > 0) "${it.name} (${it.count})" else it.name } ?: "Przywróć domyślną kolejność"; setTextColor(if (up) ACCENT else if (r?.hidden == true) 0xFF7D8798.toInt() else TEXT) }
+            (((v as ViewGroup).getChildAt(0) as ViewGroup).getChildAt(0) as TextView).run { text = r?.let { if (it.count > 0) "${it.name} (${it.count})" else it.name } ?: "Przywróć domyślną kolejność"; setTextColor(if (up) ACCENT else if (r?.hidden == true) 0xFF7D8798.toInt() else TEXT); pin(r != null && !moved && r.key in pins) }
             (v.getChildAt(1) as TextView).text = when {
                 r == null -> ""
                 up -> "przesuwasz"

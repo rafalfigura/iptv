@@ -53,22 +53,30 @@ class Updater(private val app: App) {
 
     /** In the background, at most once a day and silently. */
     fun auto() {
+        if (wanted) return wish()
         if (busy || !app.vpn.connected || app.playing || app.isImporting) return
         val next = found
         if (next != null) return app.afterImports { fetch(next, quiet = true) }
         if (app.settings.autoUpdate && Update.due(app.settings.updateAt, System.currentTimeMillis())) app.afterImports { check(quiet = true) }
     }
 
+    /** The viewer asked, but something is in the way; it runs by itself as soon as it can. */
+    @Volatile private var wanted = false
+
+    /** At the viewer's request. A playlist being refreshed is no obstacle. */
     fun now() {
         if (busy) return
-        val wait = when { !app.vpn.connected -> "Najpierw połącz Surfsharka"; app.playing -> "Najpierw zatrzymaj odtwarzanie"; app.isImporting -> "Trwa odświeżanie listy, spróbuj za chwilę"; else -> "" }
-        if (wait.isNotEmpty()) return set(step, wait)
-        app.afterImports { check(quiet = false) }
+        val wait = when { !app.vpn.connected -> "Sprawdzę, gdy połączy się Surfshark"; app.playing -> "Sprawdzę po zamknięciu odtwarzacza"; else -> "" }
+        wanted = wait.isNotEmpty()
+        if (wanted) return set(step, wait)
+        app.net { check(quiet = false) }
     }
 
+    /** After Surfshark connects or the player closes. */
+    fun wish() { if (wanted && app.vpn.connected && !app.playing) now() }
+
     private fun check(quiet: Boolean) {
-        if (busy) return
-        val had = step
+        val had = synchronized(this) { if (busy) return; step.also { step = Step.CHECKING } }
         fun back(t: String) = if (had == Step.READY) ready(version) else set(Step.IDLE, if (quiet) "" else t)
         set(Step.CHECKING, "Sprawdzam…")
         var asked = true
@@ -79,9 +87,10 @@ class Updater(private val app: App) {
             else if (had == Step.READY && !Update.newer(r.version, version)) ready(version)
             else fetch(r, quiet)
         } catch (e: HttpError) {
+            if (e.code != 404) note("Nie udało się sprawdzić aktualizacji", e)
             back(when (e.code) { 404 -> "Nie ma jeszcze żadnego wydania"; 403, 429 -> "GitHub prosi o przerwę, spróbuj później"; else -> "GitHub odpowiedział kodem ${e.code}" })
         } catch (e: Halted) { asked = false; back("Przerwane przez odtwarzanie") } catch (e: Vpn.Blocked) { asked = false; back("Najpierw połącz Surfsharka") }
-        catch (e: IOException) { back("Nie udało się połączyć z GitHubem") }
+        catch (e: IOException) { note("Nie udało się sprawdzić aktualizacji", e); back("Nie udało się połączyć z GitHubem") }
         if (asked) app.settings.updateAt = System.currentTimeMillis()
     }
 
@@ -104,8 +113,8 @@ class Updater(private val app: App) {
             found = null
             Log.i("SzybkaTV", "Aktualizacja: pobrana wersja ${r.version}")
             return ready(r.version)
-        } catch (e: Refused) { found = null; error = e.message!! } catch (e: Halted) { error = "Dokończę po odtwarzaniu" } catch (e: Vpn.Blocked) { error = "Dokończę, gdy połączy się Surfshark" }
-        catch (e: IOException) { found = null; error = "Pobieranie się nie udało" }
+        } catch (e: Refused) { found = null; error = e.message!!; note("Nowa wersja odrzucona: $error") } catch (e: Halted) { error = "Dokończę po odtwarzaniu" } catch (e: Vpn.Blocked) { error = "Dokończę, gdy połączy się Surfshark" }
+        catch (e: IOException) { found = null; error = "Pobieranie się nie udało"; note("Nie udało się pobrać nowej wersji", e) }
         dir.deleteRecursively()
         Log.i("SzybkaTV", "Aktualizacja: $error")
         set(Step.IDLE, if (quiet) "" else error)
@@ -147,8 +156,10 @@ class Updater(private val app: App) {
         }
     }
 
+    private fun note(text: String, e: Throwable? = null) = app.errors.add(Errors.Area.UPDATE, text, e, title = found?.version?.let { "wersja $it" }.orEmpty())
+
     /** The file stays, so it can be tried again. */
-    private fun failed(why: String) { Log.i("SzybkaTV", "Aktualizacja: $why"); set(if (file.exists()) Step.READY else Step.IDLE, why) }
+    private fun failed(why: String) { if (why != "Instalacja anulowana") note(why); Log.i("SzybkaTV", "Aktualizacja: $why"); set(if (file.exists()) Step.READY else Step.IDLE, why) }
 
     private fun session(from: File) {
         val all = app.packageManager.packageInstaller

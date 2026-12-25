@@ -14,7 +14,7 @@ android {
         targetSdk = 34
         // A fixed base plus the commit count: every new version on the main branch gets a higher number.
         versionCode = 100 + providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
-        versionName = "0.1.1"
+        versionName = "0.1.2"
     }
     // The release key comes from the environment on the build server; without it the local developer key is used.
     val releaseKey = System.getenv("RELEASE_KEYSTORE")
@@ -28,7 +28,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }

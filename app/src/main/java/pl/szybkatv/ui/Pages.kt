@@ -89,7 +89,7 @@ class ChannelAdapter(private val app: App, private val compact: Boolean = false)
         h.number.text = (position + 1).toString()
         h.name.text = item?.name ?: "…"
         h.badge.text = if (item == null) "" else listOf(
-            if (item.fav) "★" else "", Quality.label(item.quality), if (compact) "" else item.region
+            app.tag(item), if (item.fav) "★" else "", Quality.label(item.quality), if (compact) "" else item.region
         ).filter { it.isNotEmpty() }.joinToString("  ")
         app.images.load(h.logo, item?.logo.orEmpty(), c.dp(52), c.dp(34))
         return v
