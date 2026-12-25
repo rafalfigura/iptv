@@ -211,7 +211,7 @@ class Guide(private val context: Context, private val db: Db, private val settin
             val ins = sql.compileStatement("INSERT OR IGNORE INTO programme VALUES(?,?,?,?,?)")
             unzipped(file).use { input ->
                 Xmltv.read(input, { id, names ->
-                    for (name in (names + id).map(Xmltv::match).distinct()) byName[name]?.forEach { if (it.key !in exact) linked.putIfAbsent(it.key, id) }
+                    for (name in (names + id).map(Xmltv::match).distinct()) byName[name]?.forEach { if (it.key !in exact && it.key !in linked) linked[it.key] = id }
                     byId[Xmltv.id(id)]?.forEach { linked[it.key] = id; exact += it.key }
                 }, { id, start, stop ->
                     if (!ready) prepare()
