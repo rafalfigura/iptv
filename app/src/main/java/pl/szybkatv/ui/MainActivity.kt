@@ -190,7 +190,7 @@ class MainActivity : Activity() {
         val vpn = Status.vpn(app)
         val ok = app.vpn.connected
         val wait = app.vpn.state == pl.szybkatv.data.Vpn.State.CHECKING
-        bar.vpn.show(if (vpn.isEmpty()) GOOD else if (ok || wait) WAIT else BAD, vpn)
+        bar.vpn.show(if (vpn.isEmpty()) GOOD else if (ok || wait) WAIT else BAD, vpn, Status.place(app))
         val iptv = Status.iptv(app)
         if (iptv.isEmpty() && bar.iptv.isFocused) bar.types.selected.requestFocus()
         if (iptv.isNotEmpty()) bar.iptv.show(if (app.trouble?.partial == true) WAIT else BAD, iptv)

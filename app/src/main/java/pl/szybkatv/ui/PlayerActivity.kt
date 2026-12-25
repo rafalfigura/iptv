@@ -141,7 +141,7 @@ class PlayerActivity : Activity() {
         player = p
         view.player = p
         app.onLink = ::linkChanged
-        ui.link(app.vpn.connected, Status.vpn(app))
+        ui.link(app.vpn.connected, Status.vpn(app), Status.place(app))
         go(PlayQueue.index, away)
         away = -1
         handler.postDelayed(saver, 15_000)
@@ -270,7 +270,7 @@ class PlayerActivity : Activity() {
 
     private fun linkChanged() {
         val p = player ?: return
-        ui.link(app.vpn.connected, Status.vpn(app))
+        ui.link(app.vpn.connected, Status.vpn(app), Status.place(app))
         if (!app.vpn.connected) {
             save()
             startAt = position()

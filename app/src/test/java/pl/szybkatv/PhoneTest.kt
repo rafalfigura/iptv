@@ -256,6 +256,65 @@ class PhoneTest {
         val big = "x".repeat(700_000); assertEquals(303, post("/config", "t" to token(), "v" to big).code); assertEquals(413, post("/set", "t" to token(), "v" to big).code); assertEquals(413, post("/config", "v" to big, jar = "obcy").code)
     }
 
+    /** Several megabytes and tens of thousands of categories, over Wi-Fi so slow that it takes longer than an ordinary request may. */
+    @Test fun hugeConfigurationOverSlowWifi() {
+        join(); val db = app.db.writableDatabase; db.execSQL("INSERT INTO hidden VALUES(1,1,'Filmy')")
+        val names = (0 until 60_000).map { "Kategoria z bardzo długą nazwą, żeby plik był naprawdę duży, numer $it" }
+        val o = org.json.JSONObject(pl.szybkatv.data.Config.text(app)); val list = o.getJSONArray("lists").getJSONObject(0); list.getJSONObject("hidden").put("movies", org.json.JSONArray(names))
+        val text = o.toString(); assertTrue(text.length > 4_000_000)
+        val body = ("t=${token()}&v=" + URLEncoder.encode(text, "UTF-8")).toByteArray()
+        val f = FutureTask { Socket("127.0.0.1", server.port).use { s ->
+            val out = s.getOutputStream(); out.write("POST /config HTTP/1.1\r\nHost: ${host()}\r\nCookie: s=$cookie\r\nOrigin: http://${host()}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray())
+            for (n in 0 until 3) { out.write(body, body.size / 3 * n, if (n == 2) body.size - body.size / 3 * 2 else body.size / 3); out.flush(); Thread.sleep(3_000) }
+            s.soTimeout = 20_000; s.getInputStream().readBytes().toString(Charsets.UTF_8)
+        } }
+        thread { f.run() }; while (!f.isDone) settle(1)
+        assertTrue(f.get().take(200), f.get().startsWith("HTTP/1.1 303")); settle()
+        val page = get("/config").body; assertTrue("Nie wiadomo na pewno" in page && "60000 ukrytych" in page)
+        post("/config", "t" to token(), "do" to "pick", "p0" to "1"); settle(); answer(true)
+        for (n in 0 until 200) if (app.db.hiddenKeys(1).size < 60_000) settle(5)
+        assertEquals(60_000, app.db.hiddenKeys(1).size)
+    }
+
+    @Test fun formWithAFileIsNeverRefreshed() {
+        join(); assertTrue("data-still" in get("/config").body)
+        app.settings.minQuality = 2; val t = pl.szybkatv.data.Config.text(app); app.settings.minQuality = 0
+        post("/config", "t" to token(), "v" to t); settle(); val wait = get("/config").body; assertFalse("wynik ma się pokazać sam", "data-still" in wait || "type=file" in wait); assertTrue("Potwierdź na telewizorze" in wait)
+        answer(true); settle(); assertEquals(2, app.settings.minQuality); assertTrue("data-still" in get("/config").body)
+    }
+
+    @Test fun surfsharkHidingTheTvIsExplainedAtOnce() {
+        val link = Vpn::class.java.getDeclaredField("link").apply { isAccessible = true }
+        fun routes(vararg to: String) = android.net.LinkProperties().also { l ->
+            val prefix = Class.forName("android.net.IpPrefix").getDeclaredConstructor(String::class.java).apply { isAccessible = true }
+            val route = Class.forName("android.net.RouteInfo").getDeclaredConstructor(Class.forName("android.net.IpPrefix"), InetAddress::class.java, String::class.java).apply { isAccessible = true }
+            val add = l.javaClass.getMethod("addRoute", Class.forName("android.net.RouteInfo")); for (x in to) add.invoke(l, route.newInstance(prefix.newInstance(x), null, null))
+        }
+        val home = HomeNet(InetAddress.getByName("192.168.5.122"), 24)
+        // The routes seen on a TV with "Discover on LAN": everything but the home network.
+        link.set(app.vpn, routes("0.0.0.0/1", "128.0.0.0/2", "192.168.0.0/22", "192.168.4.0/24")); assertFalse(app.vpn.hides(home))
+        link.set(app.vpn, null); assertFalse(app.vpn.hides(home))
+        link.set(app.vpn, routes("0.0.0.0/0")); assertTrue(app.vpn.hides(home))
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2)); assertTrue(PhoneActivity.BLOCKED in screen())
+        join(); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2)); assertFalse("telefon już się połączył", PhoneActivity.BLOCKED in screen())
+    }
+
+    @Test fun countryOfTheConnection() {
+        val v = app.vpn; val state = Vpn::class.java.getDeclaredField("state").apply { isAccessible = true }
+        val none = Class.forName("pl.szybkatv.data.Tunnel").let { c -> val k = c.getDeclaredField("Companion").apply { isAccessible = true }.get(null); k.javaClass.getDeclaredMethod("getNone").apply { isAccessible = true }.invoke(k) }
+        fun ask(body: String?) { v.question = { body ?: throw java.io.IOException("x") }
+            val g = Vpn::class.java.getDeclaredField("generation").apply { isAccessible = true }.getInt(v)
+            Vpn::class.java.declaredMethods.first { it.name == "attempt" }.apply { isAccessible = true }.invoke(v, none, g, 3); state.set(v, Vpn.State.CONFIRMED); settle(2) }
+        fun body(code: String) = """{"ip":"1.2.3.4","countryCode":"$code","city":"X","secured":true}"""
+        assertEquals("jeszcze nieznany", "Surfshark", Status.place(app))
+        ask(body("PL")); assertEquals("Polska", Status.place(app)); ask(body("HU")); assertEquals("Węgry", Status.place(app))
+        ask(null); assertEquals("to samo połączenie", "Węgry", Status.place(app))
+        for (x in listOf("", "ZZ", "XQ", "<b>")) { ask(body(x)); assertEquals(x, "Surfshark", Status.place(app)) }
+        ask(body("HU")); state.set(v, Vpn.State.DISCONNECTED); assertEquals("Surfshark", Status.place(app)); assertEquals("rozłączony", Status.vpn(app))
+        // A new connection knows nothing about the previous one.
+        Vpn::class.java.declaredMethods.first { it.name == "update" }.apply { isAccessible = true }.invoke(v, null); state.set(v, Vpn.State.CONFIRMED); assertNull(v.place); assertEquals("Surfshark", Status.place(app))
+    }
+
     @Test fun errorHistoryOnThePhone() {
         app.errors.clear(); app.errors.add(Errors.Area.EPISODES, "Nie <udało> się", HttpError(503, 0), "Moje", "Bunt"); app.errors.add(Errors.Area.GUIDE, "Program", java.io.IOException("http://tajny.serwer.example:8080/x?p=tajne-haslo"))
         assertFalse("Bunt" in get("/${Errors.FILE}").body); join()

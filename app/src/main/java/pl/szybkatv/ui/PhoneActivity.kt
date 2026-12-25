@@ -68,8 +68,10 @@ class PhoneActivity : Activity(), PhonePage.Tv {
         tick.run()
     }
 
+    private var net: HomeNet? = null
+
     private fun connect() {
-        val net = home()
+        net = home()
         server = try { net?.let { PhoneServer(it, PhonePage(app, this)) } } catch (e: java.io.IOException) { null }
         server?.target = intent.getStringExtra(TARGET)?.takeIf { it.startsWith("/") } ?: "/"
         since = System.currentTimeMillis()
@@ -93,7 +95,7 @@ class PhoneActivity : Activity(), PhonePage.Tv {
         address.text = if (waiting) s!!.address else ""
         code.text = if (waiting) s!!.code.chunked(3).joinToString(" ") else ""
         state.text = when { s == null -> "Telewizor nie jest w sieci domowej"; s.stopped -> "Czas minął albo było za dużo prób. Wybierz „Nowy kod”."; waiting -> "Czekam na telefon"; else -> "Telefon połączony" }
-        hint.text = if (waiting && !s!!.seen && System.currentTimeMillis() - since > 60_000)
+        hint.text = if (waiting && !s!!.seen && net?.let(app.vpn::hides) == true) BLOCKED else if (waiting && !s!!.seen && System.currentTimeMillis() - since > 60_000)
             "Telefon się nie łączy? Sprawdź, czy jest w tym samym Wi-Fi co telewizor. Jeśli to nie pomaga, wpisz dane pilotem; krótki klucz API TMDB ma tylko 32 znaki." else ""
     }
 
@@ -113,6 +115,7 @@ class PhoneActivity : Activity(), PhonePage.Tv {
 
     companion object {
         private const val TARGET = "target"
+        const val BLOCKED = "Surfshark odcina teraz telewizor od sieci domowej, więc telefon nie otworzy strony. W Surfsharku wejdź w Ustawienia > Ustawienia VPN, włącz „Odkryj w sieci LAN” (Discover on LAN) i połącz ponownie."
 
         fun open(a: Activity, target: String = "/") = a.startActivity(Intent(a, PhoneActivity::class.java).putExtra(TARGET, target))
 

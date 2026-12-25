@@ -101,10 +101,11 @@ class Dot(activity: Activity, private val title: String, onClick: () -> Unit) : 
         setOnClickListener { onClick() }
     }
 
-    fun show(color: Int, problem: String) {
+    /** [name] replaces the title when everything works. */
+    fun show(color: Int, problem: String, name: String = title) {
         dot.background = context.box(color, radius = 5)
-        text.text = if (problem.isEmpty()) title else "$title: $problem"
-        contentDescription = "$title: ${problem.ifEmpty { "działa" }}"
+        text.text = if (problem.isEmpty()) name else "$title: $problem"
+        contentDescription = "$title: ${problem.ifEmpty { if (name == title) "działa" else name }}"
     }
 }
 

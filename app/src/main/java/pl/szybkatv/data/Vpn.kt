@@ -127,6 +127,8 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
         if (old != null && before == servers) return
         tunnel = Tunnel(n, servers)
         old?.close()
+        // The same network with other servers can already be in another country.
+        if (old != null) { place = null; generation++; checking = false; begin(); onChange(); return }
         if (state == State.CHECKING && !checking) begin()
     }
 
@@ -152,6 +154,7 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
         val last = answer == true || number == ATTEMPTS
         synchronized(this) {
             if (g != generation) return
+            val before = state; val country = place?.country
             if (seen != null) place = seen
             when {
                 answer == true -> settle(Verdict.YES)
@@ -160,6 +163,7 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
                 // No answer does not lift an earlier refusal.
                 last && verdict != Verdict.NO -> settle(Verdict.UNKNOWN)
             }
+            if (state == before && place?.country != country) onChange()
             if (last) { checking = false; lastCheck = SystemClock.elapsedRealtime() }
         }
         if (!last) checks.schedule({ attempt(t, g, number + 1) }, PAUSE_S, TimeUnit.SECONDS)
@@ -176,18 +180,26 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
         if (state != before) onChange()
     }
 
-    /** Always through the VPN network; null when there is no unambiguous answer. */
-    private fun ask(t: Tunnel): Pair<Boolean?, Place?> = try {
+    /** The answer of the Surfshark server; replaced in tests. */
+    internal var question: (Tunnel) -> String? = { t ->
         val c = t.client.newBuilder().followRedirects(false)
             .connectTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
         c.newCall(Request.Builder().url(Secured.URL).header("User-Agent", Net.DEFAULT_UA).header("Cache-Control", "no-cache").build())
-            .execute().use { r -> 
-                if (r.code != 200) return null to null
-                val body = r.body!!.string()
-                val code = Secured.text(body, "countryCode")
-                val country = if (code.length == 2) java.util.Locale("", code).getDisplayCountry(java.util.Locale("pl")) else Secured.text(body, "country")
-                Secured.parse(body) to Place(Secured.text(body, "ip"), country, Secured.text(body, "city"))
-            }
+            .execute().use { r -> if (r.code == 200) r.body!!.string() else null }
+    }
+
+    /**
+     * Whether Surfshark takes over the addresses of the home network. Then answers to the phone go into the tunnel and get lost,
+     * and an app cannot go around it, nor should it: only the "Discover on LAN" switch in Surfshark changes that.
+     */
+    @Synchronized fun hides(home: HomeNet): Boolean {
+        val r = link?.routes.orEmpty().filter { it.matches(home.address) }.maxByOrNull { it.destination.prefixLength } ?: return false
+        return Build.VERSION.SDK_INT < 33 || r.type == android.net.RouteInfo.RTN_UNICAST
+    }
+
+    /** Always through the VPN network; null when there is no unambiguous answer. */
+    private fun ask(t: Tunnel): Pair<Boolean?, Place?> = try {
+        question(t)?.let { Secured.parse(it) to Place(Secured.text(it, "ip"), Secured.country(it), Secured.text(it, "city")) } ?: (null to null)
     } catch (e: IOException) {
         null to null
     } catch (e: RuntimeException) {

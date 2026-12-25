@@ -55,6 +55,8 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
         fun file(path: String): Pair<String, String>?
         /** A file to save on the phone: its name and content; only for a phone that has been let in. */
         fun download(path: String): Pair<String, String>? = null
+        /** What was sent did not fit in memory; returns the address the phone should go to. */
+        fun full(path: String): String = path
     }
 
     private val random = SecureRandom()
@@ -126,7 +128,7 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
     // ---------- HTTP ----------
 
     private class Refused(val code: Int) : IOException()
-    private class Request(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String)
+    private class Request(val method: String, val path: String, val query: String, val headers: Map<String, String>, val body: String?)
 
     private fun read(s: Socket): Request {
         val from = s.getInputStream().buffered()
@@ -144,22 +146,37 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
         // A foreign name in Host is an attempt to get here from another page through forged DNS.
         if (headers["host"] != host) throw Refused(421)
         if ("transfer-encoding" in headers) throw Refused(400)
-        var body = ""
+        var body: String? = ""
         if (first[0] == "POST") {
             if (headers["origin"] != "http://$host") throw Refused(403)
             if (headers["content-type"]?.substringBefore(';')?.trim() != "application/x-www-form-urlencoded") throw Refused(415)
+            val long = first[1] == LONG && inside(headers)
             val n = headers["content-length"]?.toIntOrNull() ?: throw Refused(411)
-            if (n < 0 || n > if (first[1] == LONG && inside(headers)) LONG_BODY else BODY) throw Refused(413)
-            body = String(ByteArray(n) { next(from).toByte() }, Charsets.UTF_8)
+            if (n < 0 || !long && n > BODY) throw Refused(413)
+            // A big file over slow Wi-Fi takes as long as it has to, as long as something keeps coming.
+            if (long) s.soTimeout = STALL
+            body = body(n) { b, at, size ->
+                if (long) synchronized(this) { touched = now() } else if (System.nanoTime() > end) throw Refused(408)
+                from.read(b, at, size)
+            }
         }
         return Request(first[0], first[1].substringBefore('?'), first[1].substringAfter('?', ""), headers, body)
+    }
+
+    /** null when it does not fit in memory; it is still read to the end, or the phone would not get the answer. */
+    private fun body(n: Int, read: (ByteArray, Int, Int) -> Int): String? {
+        val all = try { ByteArray(n) } catch (e: OutOfMemoryError) { null }
+        val into = all ?: ByteArray(BLOCK)
+        var done = 0
+        while (done < n) { val got = read(into, if (all == null) 0 else done, minOf(BLOCK, n - done)); if (got < 0) throw IOException(); done += got }
+        return try { all?.let { String(it, Charsets.UTF_8) } } catch (e: OutOfMemoryError) { null }
     }
 
     private fun serve(s: Socket) {
         val r = try { read(s) } catch (e: Refused) { return send(s, e.code, "") }
         seen = true
         site.file(r.path)?.let { (type, text) -> if (r.method == "GET") return send(s, 200, text, type) }
-        val form = fields(r.body)
+        val form = try { r.body?.let(::fields) } catch (e: OutOfMemoryError) { null } ?: return if (inside(r.headers)) go(s, site.full(r.path)) else send(s, 413, "")
         if (r.method == "POST" && r.path == "/join") return join(s, form)
         val inside = inside(r.headers).also { if (it && "x-poll" !in r.headers) synchronized(this) { touched = now() } }
         if (!inside) return if (r.method != "GET") send(s, 403, "") else {
@@ -232,9 +249,11 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
         const val TRIES = 5
         private const val HEAD = 8192
         private const val BODY = 16384
-        /** The only address that takes more: a configuration file with over a thousand hidden categories. */
+        private const val BLOCK = 65536
+        /** How long a big file may stand still. */
+        private const val STALL = 20_000
+        /** The only address without a limit: a configuration file; the device's memory decides. */
         private const val LONG = "/config"
-        private const val LONG_BODY = 2_000_000
         private val ONCE = setOf("host", "origin", "content-length", "content-type", "cookie")
     }
 }

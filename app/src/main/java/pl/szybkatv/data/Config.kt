@@ -90,8 +90,8 @@ class Config private constructor(
     companion object {
         const val FORMAT = 1
         const val NAME = "szybka-tv-konfiguracja.json"
-        /** In characters; with two thousand hidden categories the file has about a hundred thousand. */
-        const val MAX = 600_000
+        /** A single name; the database could not read back one of a few million characters. */
+        private const val NAME_MAX = 100_000
         private const val APP = "szybka-tv"
         private val TYPES = listOf("all" to Query.ANY, "tv" to Kind.LIVE, "movies" to Kind.MOVIE, "series" to Kind.SERIES)
         private val KINDS = TYPES.drop(1)
@@ -99,7 +99,7 @@ class Config private constructor(
         private val FIELDS = listOf(
             Field("content", "quality", "quality", "jakość", 0, 0..4), Field("content", "mergeVersions", "join", "łączenie wersji", true),
             Field("content", "adult", "adult", "treści dla dorosłych", false), Field("content", "sort", "sort", "sortowanie", 0, 0..3),
-            Field("content", "rowLimit", "rowLimit", "liczba rzędów", 0, 0..1000),
+            Field("content", "rowLimit", "rowLimit", "liczba rzędów", 0, 0..Int.MAX_VALUE),
             Field("playback", "autoNext", "autoNext", "następny odcinek", true), Field("playback", "askResume", "askResume", "pytanie o wznowienie", true),
             Field("playback", "subtitleSize", "subtitleSize", "rozmiar napisów", 1, 0..2), Field("playback", "subtitleBox", "subtitleBox", "tło napisów", false),
             Field("other", "refreshHours", "listEvery", "częstotliwość odświeżania", 24, 0..168),
@@ -140,7 +140,6 @@ class Config private constructor(
 
         /** Unknown fields are skipped; anything of a wrong type or out of range rejects the whole file. */
         fun parse(text: String, copy: Boolean = false): Config {
-            if (text.length > MAX && !copy) throw Bad("Plik jest za duży")
             if (depth(text) > 12) throw Bad("To nie jest plik konfiguracji Szybkiej TV")
             val o = try { JSONObject(text.trim().removePrefix("\uFEFF")) } catch (e: JSONException) { throw Bad("Plik jest uszkodzony albo niepełny") }
             if (o.opt("app") != APP) throw Bad("To nie jest plik konfiguracji Szybkiej TV")
@@ -149,8 +148,8 @@ class Config private constructor(
             if (format < 1) throw Bad("Nieznany format pliku")
             fun wrong(name: String): Nothing = throw Bad("Zła wartość: $name")
             fun part(from: JSONObject, name: String) = when (val v = from.opt(name)) { null -> null; is JSONObject -> v; else -> wrong(name) }
-            fun list(from: JSONObject, name: String, max: Int = 20_000): List<Any>? = when (val v = from.opt(name)) { null -> null; is JSONArray -> if (v.length() > max) wrong(name) else List(v.length()) { v.get(it) }; else -> wrong(name) }
-            fun texts(from: JSONObject, name: String) = list(from, name)?.map { (it as? String)?.takeIf { t -> t.length <= 500 } ?: wrong(name) }?.distinct()
+            fun list(from: JSONObject, name: String): List<Any>? = when (val v = from.opt(name)) { null -> null; is JSONArray -> List(v.length()) { v.get(it) }; else -> wrong(name) }
+            fun texts(from: JSONObject, name: String) = list(from, name)?.map { (it as? String)?.takeIf { t -> t.length <= NAME_MAX } ?: wrong(name) }?.distinct()
             fun flag(from: JSONObject, name: String) = when (val v = from.opt(name)) { null -> false; is Boolean -> v; else -> wrong(name) }
 
             val values = LinkedHashMap<Field, Any>()
@@ -165,7 +164,7 @@ class Config private constructor(
                 val mode = when (val m = x.opt("mode")) { null -> RowOrder.USED; is Int -> m.takeIf { it in RowOrder.USED..RowOrder.OWN } ?: wrong("mode"); else -> wrong("mode") }
                 t to Rows(mode, texts(x, "order"), texts(x, "pinned").orEmpty(), texts(x, "hidden").orEmpty())
             } }.toMap() }.orEmpty()
-            val groups = list(o, "lists", 50).orEmpty().map { g ->
+            val groups = list(o, "lists").orEmpty().map { g ->
                 if (g !is JSONObject) wrong("lists")
                 val hidden = part(g, "hidden")?.let { h -> KINDS.flatMap { (name, k) -> texts(h, name).orEmpty().map { "$k:$it" } } }.orEmpty()
                 Group(hidden.toSet(), list(g, "print").orEmpty().map { it as? Int ?: wrong("print") }.toSet(), flag(g, "onlyChosenLanguages"), if (copy) g.optLong("source") else 0)

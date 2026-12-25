@@ -17,6 +17,9 @@ object Status {
         Vpn.State.OTHER_VPN -> "usuń inne VPN"
     }
 
+    /** What to call a working connection: its country, or just Surfshark until the country is known. */
+    fun place(app: App) = app.vpn.place?.country?.takeIf { it.isNotEmpty() && app.vpn.state == Vpn.State.CONFIRMED } ?: "Surfshark"
+
     /** Only a confirmed problem with an account; with several accounts it starts with the name of the one that fails. */
     fun iptv(app: App): String = app.trouble?.text.orEmpty().let { t ->
         val name = t.substringBefore(": ", "")

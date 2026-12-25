@@ -14,6 +14,13 @@ object Secured {
         return if (found.size == 1) found.first() == "true" else null
     }
 
+    /** The country in Polish; empty when the answer does not name one. */
+    fun country(body: String): String {
+        val code = text(body, "countryCode").uppercase(java.util.Locale.ROOT)
+        if (!Regex("[A-Z]{2}").matches(code) || code == "ZZ") return ""
+        return java.util.Locale("", code).getDisplayCountry(java.util.Locale("pl")).takeIf { it != code }.orEmpty()
+    }
+
     /** A text field of the same answer; empty when missing. */
     fun text(body: String, name: String): String =
         Regex("\"$name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(body)?.groupValues?.get(1)?.replace(Regex("""\\u([0-9a-fA-F]{4})""")) { it.groupValues[1].toInt(16).toChar().toString() }?.replace("\\/", "/").orEmpty()

@@ -126,12 +126,14 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
 
     override fun download(path: String) = if (path == "/${Config.NAME}") Config.NAME to Config.text(app) else if (path == "/${Errors.FILE}") Errors.FILE to Errors.text(app.errors.list()) else null
 
+    override fun full(path: String): String { say(FULL); return path }
+
     private fun config(f: Map<String, String>) {
         if (f["do"] == "cancel") { pending = null; return }
         if (f["do"] == "undo") return if (!Config.canUndo(app)) say("Nie ma czego cofnąć") else
             confirm(Ask("Cofnąć wczytanie konfiguracji?", "Wrócą ustawienia, rzędy i ukryte kategorie sprzed wczytania.", "Cofnij")) { store("Wczytanie cofnięte") { Config.undo(app) } }
         val old = pending
-        val c = if (f["do"] == "pick") old ?: return else try { Config.parse(f["v"].orEmpty().ifBlank { return say("Wybierz plik albo wklej jego treść") }) } catch (e: Config.Bad) { return say("${e.message}. Nic się nie zmieniło.".replace("..", ".")) }
+        val c = if (f["do"] == "pick") old ?: return else try { Config.parse(f["v"].orEmpty().ifBlank { return say("Wybierz plik albo wklej jego treść") }) } catch (e: Config.Bad) { return say("${e.message}. Nic się nie zmieniło.".replace("..", ".")) } catch (e: OutOfMemoryError) { return say(FULL) }
         var targets = c.match(app)
         if (f["do"] == "pick") {
             val here = app.db.sources().map { it.id }
@@ -149,22 +151,28 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
     private fun store(done: String, act: () -> Unit) {
         waits = "Zapisuję konfigurację"
         app.write {
-            val text = try { act(); done } catch (e: Exception) { "Nie udało się zapisać, zostały poprzednie ustawienia" }
+            val text = try { act(); done } catch (e: OutOfMemoryError) { FULL } catch (e: Exception) { "Nie udało się zapisać, zostały poprzednie ustawienia" }
             app.ui { waits = ""; app.changed(); say(text); tv.changed(text) }
         }
     }
 
     private fun configPage(f: Form): String {
+        // Without the form the page may refresh by itself and show the result; with it never, because that would take away a file being chosen.
+        if (waits.isNotEmpty()) return "<p class=note>Gdy telewizor skończy, będzie tu można wczytać następny plik.</p>"
+        return "<div data-still></div>" + configForm(f)
+    }
+
+    private fun configForm(f: Form): String {
         val c = pending
         if (c != null) {
             val targets = c.match(app); val all = app.db.sources()
-            return "<p class=note>Nie wiadomo na pewno, do których kont należą te ukryte kategorie.</p>${f.open("/config", "class=card", "do" to "pick")}" + unsure(c, targets).joinToString("") { n ->
+            return "<p class=note>Nie wiadomo na pewno, do których kont należą te ukryte kategorie.</p>${if (all.isEmpty()) "<p class=note>Nie ma jeszcze żadnego konta. Najpierw je dodaj i poczekaj na listę, bo bez tego ukryte kategorie się nie wczytają.</p>" else ""}${f.open("/config", "class=card", "do" to "pick")}" + unsure(c, targets).joinToString("") { n ->
                 val g = c.groups[n]
                 "<label>${g.hidden.size} ukrytych kategorii, np. ${esc(g.hidden.take(3).joinToString(", ") { it.substringAfter(':') })}<select name=p$n><option value=0>nie wczytuj</option>${all.filter { it.id !in targets }.joinToString("") { "<option value=${it.id}>${esc(it.name)}</option>" }}</select></label>"
             } + "<button>Dalej</button></form>${f.open("/config", "", "do" to "cancel")}<button class=row>Anuluj</button></form>"
         }
         return "$SAVE<p class=note>W pliku są ukryte kategorie, układ rzędów, język, jakość, odtwarzanie i odświeżanie. Nie ma w nim kont, haseł, klucza TMDB, historii ani ulubionych.</p>" +
-            "<h2>Wczytaj</h2>${f.open("/config", "class=card")}<label>Plik<input type=file id=file accept=\".json,application/json\"></label><label>albo wklej jego treść<textarea name=v rows=5 autocomplete=off autocapitalize=none spellcheck=false></textarea></label><button>Wczytaj konfigurację</button></form>" +
+            "<h2>Wczytaj</h2>${f.open("/config", "class=card")}<label>Plik<input type=file id=file accept=\".json,application/json,text/json,text/plain,application/octet-stream\"></label><label>albo wklej jego treść<textarea name=v rows=5 autocomplete=off autocapitalize=none spellcheck=false></textarea></label><button>Wczytaj konfigurację</button></form>" +
             "<p class=note>Zmiany trzeba jeszcze potwierdzić na telewizorze.</p>" +
             if (Config.canUndo(app)) "${f.open("/config", "", "do" to "undo")}<button class=row>Cofnij wczytanie</button></form>" else ""
     }
@@ -303,6 +311,7 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
 
     companion object {
         private val ABOUT = Options.SECTIONS.indexOf("O aplikacji")
+        private const val FULL = "Plik nie mieści się w pamięci telewizora. Nic się nie zmieniło."
         private const val SAVE = "<a class=row href=/${Config.NAME} download><span>Pobierz konfigurację</span></a>"
         private val HOME = Options.SECTIONS.indexOf("Ekran główny")
         private val KINDS = listOf(Kind.LIVE to "TV", Kind.MOVIE to "Filmy", Kind.SERIES to "Seriale")
@@ -337,37 +346,41 @@ let busy=0;
 const here=()=>location.pathname+location.search;
 const main=()=>document.querySelector('main');
 function filter(){const q=document.getElementById('q');if(q)document.querySelectorAll('[data-n]').forEach(e=>e.hidden=!e.dataset.n.includes(q.value.trim().toLowerCase()))}
-async function load(url,opt){
+// Somebody is typing, choosing or reading, so the page must not change under their finger.
+const taken=()=>{const a=document.activeElement;return document.querySelector('[data-still]')||document.hidden||document.querySelector('details[open]')||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.type!=='checkbox'&&a.id!=='q')||[...document.querySelectorAll('main input[type=text],main textarea,main input[type=file]')].some(i=>i.value!==i.defaultValue)};
+const tell=t=>{const n=document.getElementById('n');if(n)n.textContent=t};
+async function load(url,opt,poll){
   busy++;
   try{
     const r=await fetch(url,opt),to=new URL(r.url);
     if(!r.ok){location.reload();return}
     if(to.pathname+to.search!==here()){location.href=to.href;return}
     const m=new DOMParser().parseFromString(await r.text(),'text/html').querySelector('main');
+    if(poll&&(busy>1||taken()))return;
     const open=[...document.querySelectorAll('details[open]')].map(d=>d.id);
     main().replaceWith(m);
     open.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});
     filter();
-  }catch(e){const n=document.getElementById('n');if(n)n.textContent='Telewizor nie odpowiada. Sprawdź, czy ekran z kodem jest otwarty.'}
+  }catch(e){if(!poll||!taken())tell('Telewizor nie odpowiada. Sprawdź, czy ekran z kodem jest otwarty.')}
   finally{busy--}
 }
-function send(f,b){
+async function send(f,b){
   const q=(b&&b.dataset.ask)||f.dataset.ask;
   if(q&&!confirm(q))return;
   const d=new URLSearchParams(new FormData(f));
   if(b&&b.name)d.append(b.name,b.value);
+  const i=f.querySelector('input[type=file]'),x=i&&i.files[0];
+  if(x){busy++;tell('Wysyłam plik…');try{d.set('v',await x.text())}catch(e){tell('Telefon nie odczytał pliku „'+x.name+'” ('+e.name+'). Zapisz go w pamięci telefonu i wybierz jeszcze raz albo wklej jego treść.');return}finally{busy--}
+    if(!d.get('v').trim()){tell('Plik „'+x.name+'” jest pusty');return}}
   load(f.action,{method:'POST',body:d});
 }
 document.addEventListener('submit',e=>{if('plain' in e.target.dataset)return;e.preventDefault();send(e.target,e.submitter)});
-document.addEventListener('change',async e=>{if(e.target.id==='file'){const x=e.target.files[0],n=document.getElementById('n');if(!x)return;if(x.size>1000000){n.textContent='Plik jest za duży';return}
-  e.target.form.elements.v.value=await x.text();n.textContent='Plik wybrany, wybierz „Wczytaj konfigurację”.';return}
+document.addEventListener('change',e=>{if(e.target.id==='file'){const x=e.target.files[0];tell(x?'Wybrany plik: '+x.name+', '+Math.max(1,Math.round(x.size/1024))+' KB. Wybierz „Wczytaj konfigurację”.':'');return}
   const f=e.target.closest('form[data-auto]');if(f)send(f)});
 document.addEventListener('click',e=>{if(!e.target.closest('[data-copy]'))return;const a=document.getElementById('all');a.focus({preventScroll:true});a.select();a.setSelectionRange(0,a.value.length);
   document.getElementById('n').textContent=document.execCommand('copy')?'Skopiowane':'Nie udało się skopiować, użyj „Pobierz”';e.target.closest('[data-copy]').focus()});
 document.addEventListener('input',e=>{if(e.target.id==='q')filter()});
-setInterval(()=>{const a=document.activeElement;
-  if(!document.querySelector('nav')||document.querySelector('[data-still]')||busy||document.hidden||document.querySelector('details[open]')||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.type!=='checkbox'&&a.id!=='q')||[...document.querySelectorAll('main input[type=text],main textarea,main input[type=file]')].some(i=>i.value))return;
-  load(here(),{headers:{'X-Poll':'1'}})},4000);
+setInterval(()=>{if(!document.querySelector('nav')||busy||taken())return;load(here(),{headers:{'X-Poll':'1'}},true)},4000);
 const on=document.querySelector('nav .on');if(on)on.parentNode.scrollLeft=on.offsetLeft-60;
 const j=document.getElementById('join');if(j)j.submit();
 const o=location.hash&&document.getElementById(location.hash.slice(1));if(o)o.scrollIntoView();

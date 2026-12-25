@@ -144,7 +144,7 @@ class AccountsTest {
         account("Lista", *lists); val good = Config.text(app); val before = Config.text(app, copy = true)
         val bad = listOf("", "abc", "{}", "[]", good.dropLast(20), good.replace("\"szybka-tv\"", "\"inna\""), good.replace("\"format\": 1", "\"format\": 2"), good.replace("\"format\": 1", "\"format\": \"1\""),
             good.replace("\"quality\": 0", "\"quality\": 99"), good.replace("\"quality\": 0", "\"quality\": true"), good.replace("\"adult\": false", "\"adult\": \"tak\""), good.replace("\"lists\": [", "\"lists\": [7,"),
-            "[".repeat(100_000), "x".repeat(Config.MAX + 1))
+            "[".repeat(100_000))
         for (t in bad) { assertNotEquals(good, t); assertThrows(t.take(40), Config.Bad::class.java) { Config.parse(t) } }
         Config.parse(good.replaceFirst("{", "{\"nieznane\":{\"a\":[1]},"))
         assertEquals(before, Config.text(app, copy = true))
@@ -158,7 +158,7 @@ class AccountsTest {
     @Test fun twoThousandCategories() {
         val many = Array(2500) { "Grupa numer $it" to "PL | Kanal $it" }
         val id = account("Duza", *many)
-        db.setHidden(db.allCategories(Kind.LIVE).map { it.first.id }.take(2000), true); val text = Config.text(app); println("plik ${text.length} znaków"); assertTrue(text.length < Config.MAX)
+        db.setHidden(db.allCategories(Kind.LIVE).map { it.first.id }.take(2000), true); val text = Config.text(app); println("plik ${text.length} znaków")
         app.db.unhideAll(); val t = System.nanoTime(); val c = Config.parse(text); c.apply(app, c.match(app)); println("wczytanie ${(System.nanoTime() - t) / 1_000_000} ms")
         assertEquals(500, db.categories(q()).size); assertEquals(2000, db.hiddenKeys(id).size)
     }

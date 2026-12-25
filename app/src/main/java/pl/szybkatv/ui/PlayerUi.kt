@@ -93,9 +93,9 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
         if (m == Mode.FULL && was != Mode.FULL) { strip.toCurrent(); (buttons.findViewWithTag<View>(START) ?: buttons.getChildAt(0))?.requestFocus() }
     }
 
-    fun link(ok: Boolean, problem: String) {
+    fun link(ok: Boolean, problem: String, place: String) {
         dot.background = context.box(if (problem.isEmpty()) GOOD else if (ok) WAIT else BAD, radius = 5)
-        vpn.text = if (problem.isEmpty()) "Surfshark" else "Surfshark: $problem"
+        vpn.text = if (problem.isEmpty()) place else "Surfshark: $problem"
     }
 
     fun say(s: String) { message.text = s; message.visible(s.isNotEmpty()) }

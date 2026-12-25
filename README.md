@@ -6,6 +6,7 @@ A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and S
 - Language, quality and year are read from the names, so one language choice narrows the whole list down.
 - Versions of the same title are merged into one tile, and a channel that fails switches to another source.
 - All traffic goes through Surfshark only (`data/Vpn.kt`). Without the tunnel every connection is refused.
+  One question to the Surfshark server, also through the tunnel, confirms the connection and tells its country for the top bar.
 
 ## Building
 
@@ -18,7 +19,8 @@ the secrets of the `release` environment.
 ## Setting up
 
 Everything can be typed on the TV or from a phone: "Ustawienia z telefonu" in Settings shows a QR code for a page
-that works only in the home network and only while that screen is open.
+that works only in the home network and only while that screen is open. While Surfshark is connected, its "Discover on LAN"
+switch has to be on.
 
 An account can also be uploaded from a computer as `account.json` with the fields `name`, `url`, `user` and `pass`
 to `/sdcard/Android/data/pl.szybkatv/files/`. The app reads the file at start and deletes it.
