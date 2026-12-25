@@ -24,8 +24,8 @@ class Updater(private val app: App) {
     /** Result of the last step, to be shown in Settings. */
     @Volatile var text = ""
         private set
-    /** Number of the downloaded and verified version. */
-    @Volatile var code = 0L
+    /** The downloaded and verified version. */
+    @Volatile var version = ""
         private set
     private val dir = File(app.cacheDir, "update")
     private val file = File(dir, Update.ASSET)
@@ -37,7 +37,7 @@ class Updater(private val app: App) {
     /** Hands the file to the system; replaced in tests. */
     var hand: (File) -> Unit = ::session
 
-    val current by lazy { read(null) ?: Update.Apk(app.packageName, Long.MAX_VALUE, emptySet()) }
+    val current by lazy { read(null) ?: Update.Apk(app.packageName, "", Long.MAX_VALUE, emptySet()) }
     val busy get() = step == Step.CHECKING || step == Step.DOWNLOADING || step == Step.INSTALLING
 
     private fun set(s: Step, t: String) { step = s; text = t; app.ui { app.onUpdate?.invoke() } }
@@ -46,10 +46,10 @@ class Updater(private val app: App) {
     fun start() = app.net {
         if (!file.exists()) { dir.deleteRecursively(); return@net }
         val new = read(file)
-        if (Update.refusal(current, new) == null) ready(new!!.code) else dir.deleteRecursively()
+        if (Update.refusal(current, new) == null) ready(new!!.version) else dir.deleteRecursively()
     }
 
-    private fun ready(n: Long) { code = n; set(Step.READY, "Wersja $n jest gotowa do instalacji") }
+    private fun ready(v: String) { version = v; set(Step.READY, "Wersja $v jest gotowa do instalacji") }
 
     /** In the background, at most once a day and silently. */
     fun auto() {
@@ -69,14 +69,14 @@ class Updater(private val app: App) {
     private fun check(quiet: Boolean) {
         if (busy) return
         val had = step
-        fun back(t: String) = if (had == Step.READY) ready(code) else set(Step.IDLE, if (quiet) "" else t)
+        fun back(t: String) = if (had == Step.READY) ready(version) else set(Step.IDLE, if (quiet) "" else t)
         set(Step.CHECKING, "Sprawdzam…")
         var asked = true
         try {
             val r = Update.release(Net.open(Update.LATEST, timeout = 10_000, big = true, allow = Update::trusted).use { it.readBytes() }.toString(Charsets.UTF_8))
             if (r == null) back("Ostatnie wydanie nie ma pliku aplikacji")
-            else if (r.code <= current.code) back("Masz najnowszą wersję")
-            else if (had == Step.READY && r.code <= code) ready(code)
+            else if (!Update.newer(r.version, current.version)) back("Masz najnowszą wersję")
+            else if (had == Step.READY && !Update.newer(r.version, version)) ready(version)
             else fetch(r, quiet)
         } catch (e: HttpError) {
             back(when (e.code) { 404 -> "Nie ma jeszcze żadnego wydania"; 403, 429 -> "GitHub prosi o przerwę, spróbuj później"; else -> "GitHub odpowiedział kodem ${e.code}" })
@@ -87,7 +87,7 @@ class Updater(private val app: App) {
 
     private fun fetch(r: Update.Release, quiet: Boolean) {
         found = r
-        code = 0
+        version = ""
         dir.deleteRecursively(); dir.mkdirs()
         val part = File(dir, "part")
         var error = ""
@@ -95,15 +95,15 @@ class Updater(private val app: App) {
             if (app.playing) throw Halted()
             if (r.size > Update.MAX) throw Refused("Plik jest za duży")
             if (dir.usableSpace < 3 * r.size) throw Refused("Za mało miejsca na urządzeniu")
-            set(Step.DOWNLOADING, "Pobieram wersję ${r.code}…")
+            set(Step.DOWNLOADING, "Pobieram wersję ${r.version}…")
             Net.open(r.url, big = true, allow = Update::trusted).use { copy(it, part, r) }
             val new = read(part)
             Update.refusal(current, new)?.let { throw Refused(it) }
-            if (new!!.code != r.code) throw Refused("Plik ma inny numer wersji niż wydanie")
+            if (new!!.version != r.version) throw Refused("Plik ma inny numer wersji niż wydanie")
             if (!part.renameTo(file)) throw IOException()
             found = null
-            Log.i("SzybkaTV", "Aktualizacja: pobrana wersja ${r.code}")
-            return ready(r.code)
+            Log.i("SzybkaTV", "Aktualizacja: pobrana wersja ${r.version}")
+            return ready(r.version)
         } catch (e: Refused) { found = null; error = e.message!! } catch (e: Halted) { error = "Dokończę po odtwarzaniu" } catch (e: Vpn.Blocked) { error = "Dokończę, gdy połączy się Surfshark" }
         catch (e: IOException) { found = null; error = "Pobieranie się nie udało" }
         dir.deleteRecursively()
@@ -190,7 +190,7 @@ class Updater(private val app: App) {
         val signed = if (Build.VERSION.SDK_INT >= 28) info(PackageManager.GET_SIGNING_CERTIFICATES)?.signingInfo?.apkContentsSigners else null
         val p = info(PackageManager.GET_SIGNATURES) ?: return null
         val certs = (signed ?: p.signatures).orEmpty().map { s -> MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } }.toSet()
-        return Update.Apk(p.packageName, if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else p.versionCode.toLong(), certs)
+        return Update.Apk(p.packageName, p.versionName.orEmpty(), if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else p.versionCode.toLong(), certs)
     }
 }
 

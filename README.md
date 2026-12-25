@@ -11,8 +11,9 @@ A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and S
 
 `./gradlew testDebugUnitTest assembleRelease` (JDK 17+, Android SDK 36).
 
-Every push to `master` runs the tests. When the repository variable `RELEASES_ENABLED` is `true`, it also builds,
-signs and publishes a release; the signing key lives only in the secrets of the `release` environment.
+Every push to `master` runs the tests. When the repository variable `RELEASES_ENABLED` is `true` and the `versionName`
+in `app/build.gradle.kts` has no release yet, it also builds, signs and publishes one. The signing key lives only in
+the secrets of the `release` environment.
 
 ## Setting up
 

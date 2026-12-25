@@ -62,19 +62,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          code=$(./gradlew --no-daemon -q :app:printVersionCode | tail -n 1)
-          [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::Unexpected version number"; exit 1; }
+          read -r name code <<< "$(./gradlew --no-daemon -q :app:printVersion | tail -n 1)"
+          [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[0-9]+$ ]] || { echo "::error::Unexpected version number"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' | sed -nE 's/^v([0-9]+)$/\1/p' | sort -n | tail -n 1)
-          if [ "$code" = "${last:-0}" ]; then
-            echo "::notice::v$code already exists, nothing to publish"
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name')
+          if grep -qxF "v$name" <<< "$tags"; then
+            echo "::notice::v$name already exists, nothing to publish"
             echo "publish=false" >> "$GITHUB_OUTPUT"
-          elif [ "$code" -lt "${last:-0}" ]; then
-            echo "::error::Version $code is lower than the last release v$last"
-            exit 1
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          last=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags" | sort -V | tail -n 1 || true)
+          if [ -n "$last" ]; then
+            [ "$(printf '%s\n' "$last" "v$name" | sort -V | tail -n 1)" = "v$name" ] || { echo "::error::v$name is lower than $last"; exit 1; }
+            gh release download "$last" --repo "$GITHUB_REPOSITORY" --pattern szybka-tv.apk --output "$RUNNER_TEMP/last.apk"
+            before=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$RUNNER_TEMP/last.apk" | sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p")
+            [ -n "$before" ] && [ "$code" -gt "$before" ] || { echo "::error::Version code $code is not higher than ${before:-unknown} in $last"; exit 1; }
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
       - name: Build and sign
         if: steps.version.outputs.publish == 'true'
         env:
@@ -92,12 +97,13 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         env:
           CODE: ${{ steps.version.outputs.code }}
+          NAME: ${{ steps.version.outputs.name }}
         run: |
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           signed=$("$tools/apksigner" verify --print-certs "$apk" | sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' | sort -u)
           [ "$signed" = "$CERTIFICATE" ] || { echo "::error::Wrong signing certificate"; exit 1; }
-          "$tools/aapt2" dump badging "$apk" | head -n 1 | grep -F "package: name='$PACKAGE' versionCode='$CODE' " || { echo "::error::Wrong package or version"; exit 1; }
+          "$tools/aapt2" dump badging "$apk" | head -n 1 | grep -F "package: name='$PACKAGE' versionCode='$CODE' versionName='$NAME' " || { echo "::error::Wrong package or version"; exit 1; }
           cp "$apk" "$RUNNER_TEMP/szybka-tv.apk"
           cd "$RUNNER_TEMP" && sha256sum szybka-tv.apk > szybka-tv.apk.sha256
       - name: Publish the release
@@ -105,9 +111,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CODE: ${{ steps.version.outputs.code }}
+          NAME: ${{ steps.version.outputs.name }}
         run: |
-          gh release create "v$CODE" "$RUNNER_TEMP/szybka-tv.apk" "$RUNNER_TEMP/szybka-tv.apk.sha256" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Szybka TV v$CODE" \
+          gh release create "v$NAME" "$RUNNER_TEMP/szybka-tv.apk" "$RUNNER_TEMP/szybka-tv.apk.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$NAME" \
             --notes "Automatic build of $GITHUB_SHA. The app downloads and offers this version by itself."
       - name: Remove the signing key
         if: always()

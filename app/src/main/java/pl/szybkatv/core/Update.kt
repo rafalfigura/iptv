@@ -12,17 +12,27 @@ object Update {
     const val MAX = 100_000_000L
     const val EVERY = 24 * 3600_000L
 
-    class Release(val code: Long, val url: String, val size: Long)
+    class Release(val version: String, val url: String, val size: Long)
 
-    /** A release has the tag "v<versionCode>" and the file [ASSET]; null when something is missing or the file is somewhere else. */
+    /** A release has the tag "v<version>", like "v0.1.0", and the file [ASSET]; null when something is missing or the file is somewhere else. */
     fun release(json: String): Release? {
         val o = try { JSONObject(json) } catch (e: JSONException) { return null }
-        val code = Regex("""v(\d{1,9})""").matchEntire(o.optString("tag_name"))?.groupValues?.get(1)?.toLong() ?: return null
+        val version = o.optString("tag_name").removePrefix("v").takeIf { o.optString("tag_name").startsWith("v") && NUMBER.matches(it) } ?: return null
         val all = o.optJSONArray("assets") ?: return null
         val a = (0 until all.length()).mapNotNull(all::optJSONObject).firstOrNull { it.optString("name") == ASSET } ?: return null
         val url = a.optString("browser_download_url")
-        return if (url.startsWith("https://github.com/$REPO/releases/download/")) Release(code, url, a.optLong("size")) else null
+        return if (url.startsWith("https://github.com/$REPO/releases/download/")) Release(version, url, a.optLong("size")) else null
     }
+
+    /** Whether version [a] is higher than [b]; every part counts as a number, so 0.1.10 is higher than 0.1.9. */
+    fun newer(a: String, b: String): Boolean {
+        val x = parts(a) ?: return false
+        val y = parts(b) ?: return true
+        return x.indices.firstOrNull { x[it] != y[it] }?.let { x[it] > y[it] } ?: false
+    }
+
+    private val NUMBER = Regex("""\d{1,6}\.\d{1,6}\.\d{1,6}""")
+    private fun parts(v: String) = if (NUMBER.matches(v)) v.split('.').map(String::toInt) else null
 
     /** Only https and GitHub servers, also after a redirect. */
     fun trusted(url: String): Boolean {
@@ -34,7 +44,7 @@ object Update {
 
     fun due(last: Long, now: Long) = last > now || now - last >= EVERY
 
-    class Apk(val name: String, val code: Long, /** Hashes of the signing certificates. */ val certs: Set<String>)
+    class Apk(val name: String, val version: String, val code: Long, /** Hashes of the signing certificates. */ val certs: Set<String>)
 
     /** Why the file must not be installed; null when it may. */
     fun refusal(mine: Apk, new: Apk?): String? = when {

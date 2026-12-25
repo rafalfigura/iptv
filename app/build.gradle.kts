@@ -14,7 +14,7 @@ android {
         targetSdk = 34
         // A fixed base plus the commit count: every new version on the main branch gets a higher number.
         versionCode = 100 + providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
-        versionName = "1.1"
+        versionName = "0.1.0"
     }
     // The release key comes from the environment on the build server; without it the local developer key is used.
     val releaseKey = System.getenv("RELEASE_KEYSTORE")
@@ -40,9 +40,9 @@ android {
     lint { checkReleaseBuilds = false }
 }
 
-tasks.register("printVersionCode") {
-    val code = android.defaultConfig.versionCode
-    doLast { println(code) }
+tasks.register("printVersion") {
+    val version = "${android.defaultConfig.versionName} ${android.defaultConfig.versionCode}"
+    doLast { println(version) }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

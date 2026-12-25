@@ -32,16 +32,16 @@ class UpdateTest {
     private val app = RuntimeEnvironment.getApplication() as App
     private val asked = CopyOnWriteArrayList<String>()
     private val headers = CopyOnWriteArrayList<String>()
-    private val file = "https://github.com/rafalfigura/iptv/releases/download/v99/szybka-tv.apk"
+    private val file = "https://github.com/rafalfigura/iptv/releases/download/v0.9.9/szybka-tv.apk"
     private val store = "https://release-assets.githubusercontent.com/x?sig=1"
     private val body = "PK".toByteArray() + ByteArray(5000)
     private var reply: (String) -> Triple<Int, ByteArray, String> = { u -> when (u) { Update.LATEST -> Triple(200, json().toByteArray(), ""); file -> Triple(302, ByteArray(0), store); store -> Triple(200, body, ""); else -> Triple(500, ByteArray(0), "") } }
-    private var new: Update.Apk? = Update.Apk("pl.szybkatv", 99, setOf("k"))
+    private var new: Update.Apk? = Update.Apk("pl.szybkatv", "0.9.9", 99, setOf("k"))
     private val handed = CopyOnWriteArrayList<Long>()
     private lateinit var u: Updater
 
-    private fun json(tag: String = "v99", name: String = "szybka-tv.apk", url: String = file, size: Int = body.size) =
-        """{"tag_name":"$tag","assets":[{"name":"inne.txt","size":1,"browser_download_url":"https://github.com/rafalfigura/iptv/releases/download/v99/inne.txt"},{"name":"$name","size":$size,"browser_download_url":"$url"}]}"""
+    private fun json(tag: String = "v0.9.9", name: String = "szybka-tv.apk", url: String = file, size: Int = body.size) =
+        """{"tag_name":"$tag","assets":[{"name":"inne.txt","size":1,"browser_download_url":"https://github.com/rafalfigura/iptv/releases/download/v0.9.9/inne.txt"},{"name":"$name","size":$size,"browser_download_url":"$url"}]}"""
 
     private fun vpn(on: Boolean) = Vpn::class.java.getDeclaredField("state").apply { isAccessible = true }.set(app.vpn, if (on) Vpn.State.CONFIRMED else Vpn.State.DISCONNECTED)
     private fun settle() = repeat(12) { Thread.sleep(25); shadowOf(Looper.getMainLooper()).idle() }
@@ -54,13 +54,18 @@ class UpdateTest {
         }).build()
         Net.client = { client }; Net.halted = false
         vpn(true); app.settings.updateAt = 0
-        u = Updater(app).apply { read = { f -> if (f == null) Update.Apk("pl.szybkatv", 60, setOf("k")) else new }; hand = { handed += it.length() } }
+        u = Updater(app).apply { read = { f -> if (f == null) Update.Apk("pl.szybkatv", "0.6.0", 60, setOf("k")) else new }; hand = { handed += it.length() } }
     }
     @After fun stop() { app.setPlaying(this, true); app.setPlaying(this, false); Net.halted = false }
 
     @Test fun releaseNeedsTagAndFile() {
-        assertEquals(99L, Update.release(json())!!.code); assertEquals(file, Update.release(json())!!.url)
-        for (bad in listOf(json(tag = "99"), json(tag = "v1.2"), json(name = "inna.apk"), json(url = "https://github.com/ktos/iptv/releases/download/v99/szybka-tv.apk"), json(url = "http://github.com/rafalfigura/iptv/releases/download/v99/szybka-tv.apk"), "<html>", "{}")) assertNull(bad, Update.release(bad))
+        assertEquals("0.9.9", Update.release(json())!!.version); assertEquals(file, Update.release(json())!!.url)
+        for (bad in listOf(json(tag = "0.9.9"), json(tag = "v99"), json(tag = "v1.2"), json(tag = "v1.2.3-beta"), json(name = "inna.apk"), json(url = "https://github.com/ktos/iptv/releases/download/v0.9.9/szybka-tv.apk"), json(url = "http://github.com/rafalfigura/iptv/releases/download/v0.9.9/szybka-tv.apk"), "<html>", "{}")) assertNull(bad, Update.release(bad))
+    }
+
+    @Test fun versionsAreComparedAsNumbers() {
+        for ((a, b) in listOf("0.1.10" to "0.1.9", "0.2.0" to "0.1.99", "1.0.0" to "0.9.9", "0.1.0" to "0.0.9", "0.1.0" to "")) { assertTrue("$a > $b", Update.newer(a, b)); assertFalse("$b < $a", Update.newer(b, a)) }
+        assertFalse(Update.newer("0.1.0", "0.1.0"))
     }
 
     @Test fun onlyGithubOverHttps() {
@@ -69,23 +74,23 @@ class UpdateTest {
     }
 
     @Test fun fileMustBeThisAppNewerAndSigned() {
-        val mine = Update.Apk("pl.szybkatv", 60, setOf("k"))
-        assertNull(Update.refusal(mine, Update.Apk("pl.szybkatv", 61, setOf("k"))))
-        assertEquals("Masz najnowszą wersję", Update.refusal(mine, Update.Apk("pl.szybkatv", 60, setOf("k"))))
-        for (bad in listOf(null, Update.Apk("inna", 61, setOf("k")), Update.Apk("pl.szybkatv", 61, setOf("x")), Update.Apk("pl.szybkatv", 61, setOf("k", "x")), Update.Apk("pl.szybkatv", 61, emptySet()), Update.Apk("pl.szybkatv", 59, setOf("k")))) assertNotNull(Update.refusal(mine, bad))
-        assertNotNull("bez znajomości własnego podpisu nic", Update.refusal(Update.Apk("pl.szybkatv", 60, emptySet()), Update.Apk("pl.szybkatv", 61, emptySet())))
+        val mine = Update.Apk("pl.szybkatv", "0.6.0", 60, setOf("k"))
+        assertNull(Update.refusal(mine, Update.Apk("pl.szybkatv", "0.6.1", 61, setOf("k"))))
+        assertEquals("Masz najnowszą wersję", Update.refusal(mine, Update.Apk("pl.szybkatv", "0.6.0", 60, setOf("k"))))
+        for (bad in listOf(null, Update.Apk("inna", "0.6.1", 61, setOf("k")), Update.Apk("pl.szybkatv", "0.6.1", 61, setOf("x")), Update.Apk("pl.szybkatv", "0.6.1", 61, setOf("k", "x")), Update.Apk("pl.szybkatv", "0.6.1", 61, emptySet()), Update.Apk("pl.szybkatv", "0.5.9", 59, setOf("k")))) assertNotNull(Update.refusal(mine, bad))
+        assertNotNull("bez znajomości własnego podpisu nic", Update.refusal(Update.Apk("pl.szybkatv", "0.6.0", 60, emptySet()), Update.Apk("pl.szybkatv", "0.6.1", 61, emptySet())))
     }
 
     @Test fun downloadsInTheBackgroundAndWaitsForOk() {
         u.auto(); settle()
-        assertEquals(listOf(Update.LATEST, file, store), asked.toList()); assertEquals(Updater.Step.READY, u.step); assertEquals(99L, u.code); assertTrue(handed.isEmpty())
+        assertEquals(listOf(Update.LATEST, file, store), asked.toList()); assertEquals(Updater.Step.READY, u.step); assertEquals("0.9.9", u.version); assertTrue(handed.isEmpty())
         assertFalse(headers.any { "Authorization" in it || "Cookie" in it })
         u.auto(); settle(); assertEquals("raz na dobę", 3, asked.size)
         app.settings.updateAt = System.currentTimeMillis() - 25 * 3600_000L; u.auto(); settle(); assertEquals("ta sama wersja nie pobiera się drugi raz", 4, asked.size); assertEquals(Updater.Step.READY, u.step)
         u.install(); settle(); assertEquals(listOf(body.size.toLong()), handed.toList())
         // After a restart the downloaded file still waits, and after an update it disappears.
         val again = Updater(app).apply { read = u.read }; again.start(); settle(); assertEquals(Updater.Step.READY, again.step)
-        val updated = Updater(app).apply { read = { f -> if (f == null) Update.Apk("pl.szybkatv", 99, setOf("k")) else new } }; updated.start(); settle()
+        val updated = Updater(app).apply { read = { f -> if (f == null) Update.Apk("pl.szybkatv", "0.9.9", 99, setOf("k")) else new } }; updated.start(); settle()
         assertEquals(Updater.Step.IDLE, updated.step); assertFalse(File(app.cacheDir, "update").exists())
     }
 
@@ -101,16 +106,17 @@ class UpdateTest {
     @Test fun badFilesDisappear() {
         fun refused(why: String) { app.settings.updateAt = 0; u.now(); settle(); assertEquals(why, u.text); assertEquals(Updater.Step.IDLE, u.step); assertFalse(File(app.cacheDir, "update").exists()) }
         val good = reply
-        new = Update.Apk("pl.szybkatv", 99, setOf("obcy")); refused("Plik ma inny podpis niż ta aplikacja")
-        new = Update.Apk("pl.inna", 99, setOf("k")); refused("Pobrany plik to inna aplikacja")
-        new = Update.Apk("pl.szybkatv", 98, setOf("k")); refused("Plik ma inny numer wersji niż wydanie")
-        new = Update.Apk("pl.szybkatv", 99, setOf("k"))
+        new = Update.Apk("pl.szybkatv", "0.9.9", 99, setOf("obcy")); refused("Plik ma inny podpis niż ta aplikacja")
+        new = Update.Apk("pl.inna", "0.9.9", 99, setOf("k")); refused("Pobrany plik to inna aplikacja")
+        new = Update.Apk("pl.szybkatv", "0.9.8", 98, setOf("k")); refused("Plik ma inny numer wersji niż wydanie")
+        new = Update.Apk("pl.szybkatv", "0.9.9", 59, setOf("k")); refused("Pobrany plik jest starszy niż ta wersja")
+        new = Update.Apk("pl.szybkatv", "0.9.9", 99, setOf("k"))
         reply = { if (it == store) Triple(200, "<!DOCTYPE html><html>".toByteArray(), "") else good(it) }; refused("Pobrany plik nie jest aplikacją")
         reply = { if (it == store) Triple(200, body.copyOf(900), "") else good(it) }; refused("Pobieranie się nie udało")
         asked.clear(); reply = { if (it == file) Triple(302, ByteArray(0), "https://zly.pl/a.apk") else good(it) }; refused("Pobieranie się nie udało"); assertFalse(asked.any { "zly" in it })
         reply = { Triple(404, ByteArray(0), "") }; refused("Nie ma jeszcze żadnego wydania")
         reply = { Triple(403, ByteArray(0), "") }; refused("GitHub prosi o przerwę, spróbuj później")
-        reply = { Triple(200, json(tag = "v60").toByteArray(), "") }; refused("Masz najnowszą wersję")
+        reply = { Triple(200, json(tag = "v0.6.0").toByteArray(), "") }; refused("Masz najnowszą wersję")
     }
 
     @Test fun systemMayAskOrRefuse() {

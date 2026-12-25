@@ -174,7 +174,7 @@ class Options(private val app: App) {
         val ready = u.step == Updater.Step.READY
         add(info("Wersja") { app.packageManager.getPackageInfo(app.packageName, 0).let { @Suppress("DEPRECATION") "${it.versionName} (${it.versionCode})" } })
         add(head("Aktualizacja"))
-        if (ready) add(Option(INSTALL, "Zainstaluj wersję ${u.code}", Option.Type.ACTION, { u.text }, ask = { Ask("Zainstalować wersję ${u.code}?", "Aplikacja na chwilę się zamknie. Konto, ulubione i historia zostają.", "Zainstaluj") }))
+        if (ready) add(Option(INSTALL, "Zainstaluj wersję ${u.version}", Option.Type.ACTION, { u.text }, ask = { Ask("Zainstalować wersję ${u.version}?", "Aplikacja na chwilę się zamknie. Konto, ulubione i historia zostają.", "Zainstaluj") }))
         add(Option("update", "Sprawdź aktualizacje", Option.Type.ACTION, { if (ready) "" else u.text }, set = { u.now(); "" }))
         add(switch("autoUpdate", "Sprawdzaj automatycznie", "tak, raz na dobę", "nie", { app.settings.autoUpdate }) { app.settings.autoUpdate = it })
         add(head("Skąd są dane"))
