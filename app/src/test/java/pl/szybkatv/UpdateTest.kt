@@ -104,7 +104,9 @@ class UpdateTest {
     @Test fun nothingWithoutVpnOrDuringPlayback() {
         vpn(false); u.auto(); u.now(); settle(); assertTrue(asked.isEmpty()); assertEquals("Sprawdzę, gdy połączy się Surfshark", u.text)
         vpn(true); app.setPlaying(this, true); u.auto(); u.now(); settle(); assertTrue(asked.isEmpty()); assertEquals("Sprawdzę po zamknięciu odtwarzacza", u.text)
-        app.setPlaying(this, false); u.wish(); settle(); assertEquals(Updater.Step.READY, u.step)
+        // The app has its own updater with the same directory; it must not start its daily check next to the tested one.
+        app.settings.updateAt = System.currentTimeMillis()
+        app.setPlaying(this, false); u.wish(); repeat(20) { if (u.step != Updater.Step.READY) settle() }; assertEquals(Updater.Step.READY, u.step)
         app.setPlaying(this, true); u.install(); settle(); assertTrue("nigdy w środku oglądania", handed.isEmpty())
     }
 
