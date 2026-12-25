@@ -3,7 +3,6 @@ package pl.szybkatv.ui
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -21,7 +20,7 @@ class DetailActivity : Activity() {
     private lateinit var plot: TextView
     private lateinit var message: TextView
     private lateinit var buttons: LinearLayout
-    private lateinit var cast: LinearLayout
+    private lateinit var cast: PeopleRow
     private lateinit var seasons: SeasonsView
     private lateinit var head: LinearLayout
 
@@ -41,8 +40,11 @@ class DetailActivity : Activity() {
         plot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> plot.post(::showMore) }
         message = label("Wczytuję…", 16f, DIM, lines = 3)
         buttons = row()
-        cast = row()
-        seasons = SeasonsView(this, ::playEpisode, ::episodeMenu).apply { above = { buttons.focusedChild ?: firstButton() }; visible(false) }
+        cast = PeopleRow(this, app, small = false) { p ->
+            startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("person", p.name).putExtra("personId", p.id))
+        }
+        seasons = SeasonsView(this, ::playEpisode, ::episodeMenu).apply { above = { cast.enter() ?: firstButton() }; visible(false) }
         head = row().apply {
             gravity = android.view.Gravity.TOP
             setPadding(dp(36), dp(28), dp(36), 0)
@@ -52,7 +54,7 @@ class DetailActivity : Activity() {
                 addView(meta, params(MATCH, WRAP, top = dp(6)))
                 addView(plot, params(MATCH, WRAP, top = dp(10)))
                 addView(buttons, params(MATCH, WRAP, top = dp(14)))
-                addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; addView(cast) }, params(MATCH, WRAP, top = dp(8)))
+                addView(cast, params(MATCH, WRAP, top = dp(8)))
                 addView(message, params(MATCH, WRAP, top = dp(8)))
             }, params(0, WRAP, 1f))
         }
@@ -178,11 +180,9 @@ class DetailActivity : Activity() {
             for (n in 0 until buttons.childCount) buttons.getChildAt(n)?.takeIf { it.tag == RETRY }?.let { b -> val had = b.isFocused; buttons.removeView(b); if (had) firstButton()?.requestFocus() }
             from = got.show
             details = result
-            cast.removeAllViews()
-            for (p in info?.people.orEmpty()) cast.addView(button(p.name) {
-                startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra("person", p.name).putExtra("personId", p.id))
-            }.apply { textSize = 13f }, params(WRAP, WRAP, right = dp(6)))
+            cast.show(info?.people.orEmpty())
+            // Photos need room; the rest of the text is under "Opis".
+            if (i.kind == Kind.MOVIE) plot.maxLines = if (cast.photos) 5 else 7
             val text = info?.plot.orEmpty().ifEmpty { result.plot }
             plot.text = text
             plot.visible(text.isNotEmpty())

@@ -23,11 +23,14 @@ class Infos(private val db: Db, private val tmdb: Tmdb, private val later: (() -
     /** [known] is the server's answer when the caller has already asked it; [asked] says that it did, also in vain. */
     fun load(i: Item, known: Details? = null, asked: Boolean = false): Info? {
         if (i.kind == Kind.LIVE) return null
-        saved(i.key)?.let { return it }
+        val old = saved(i.key)
+        // Cast stored without photos is asked about once more; the answer is usually still on disk.
+        if (old != null && (!tmdb.enabled || old.people.none { it.id > 0 && it.photo == null })) return old
         var blocked = false
         val a = try { (listOf(i.name) + i.others).firstNotNullOfOrNull { tmdb.about(i.kind, it, i.year, i.number) } } catch (e: Vpn.Blocked) { blocked = true; null }
+        if (old != null && a?.people.isNullOrEmpty()) return old
         val source = db.source(i.source)
-        val x = if (known != null) known else if (asked) { blocked = true; null } else if (blocked || source?.xtream != true) null else try {
+        val x = if (known != null) known else if (old != null) Details(old.plot, old.line, emptyList()) else if (asked) { blocked = true; null } else if (blocked || source?.xtream != true) null else try {
             if (i.kind == Kind.SERIES) Xtream.series(source, i.url, db) else Xtream.movie(source, i.url)
         } catch (e: IOException) { blocked = true; null } catch (e: JSONException) { null }
         val info = Info(

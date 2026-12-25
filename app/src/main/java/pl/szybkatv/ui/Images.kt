@@ -296,6 +296,7 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
 
     /** The picture at an address; null when it certainly does not exist. Throws an exception on network trouble. */
     private fun raw(url: String, w: Int, h: Int, cancel: (() -> Unit) -> Unit): Bitmap? {
+        if (url.startsWith("tmdbp:")) return face(url.removePrefix("tmdbp:"), w)
         if (url.startsWith("tmdb")) return poster(url, w, h)
         val path = TMDB.find(url)?.groupValues?.get(1)
         if (path != null) return poster(path, w, h, wide = w > h)
@@ -306,6 +307,15 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
         while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
         return (try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) } catch (e: OutOfMemoryError) { null })
             ?: run { tmdb.broken(url); null }
+    }
+
+    /** A person; their photos have other sizes than posters. */
+    private fun face(path: String, w: Int): Bitmap? {
+        val size = if (w > 240) "h632" else "w185"
+        val bytes = tmdb.image(path, size) { fromNet.incrementAndGet() } ?: return null
+        val bmp = try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } catch (e: OutOfMemoryError) { null }
+        if (bmp == null) tmdb.forgetImage(path, size)
+        return bmp
     }
 
     private fun poster(url: String, w: Int, h: Int): Bitmap? {

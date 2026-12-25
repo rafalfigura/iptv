@@ -6,6 +6,7 @@ A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and S
 - Language, quality and year are read from the names, so one language choice narrows the whole list down.
 - Versions of the same title are merged into one tile, and a channel that fails switches to another source.
 - Search also looks through the TV guide, up to a week ahead: a broadcast shows its channel, day and hour and has its own icon.
+- Details and search show photos of the cast from TMDB; OK on a person lists everything with them on the playlists.
 - All traffic goes through Surfshark only (`data/Vpn.kt`). Without the tunnel every connection is refused.
   One question to the Surfshark server, also through the tunnel, confirms the connection and tells its country for the top bar.
 

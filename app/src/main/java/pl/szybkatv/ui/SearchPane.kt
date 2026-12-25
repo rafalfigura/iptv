@@ -9,7 +9,6 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
@@ -51,7 +50,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private val meta = context.label(size = 12f, color = DIM, lines = 4)
     private val plot = context.label(size = 12f, color = 0xFFD3DAE5.toInt(), lines = 7)
     private val buttons = Flow(context)
-    private val cast = context.row()
+    private val cast = PeopleRow(context, app, small = true) { setText(it) }
     private val castTitle = context.label("Obsada", 12f, DIM)
     private val panel: View
 
@@ -68,7 +67,8 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
             addView(buttons, params(MATCH, WRAP, top = context.dp(8)))
             addView(plot, params(MATCH, WRAP, top = context.dp(8)))
             addView(castTitle, params(MATCH, WRAP, top = context.dp(8)))
-            addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; addView(cast) }, params(MATCH, WRAP))
+            addView(cast, params(MATCH, WRAP))
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitPlot() }
         }
         addView(context.column().apply {
             addView(empty, params(MATCH, WRAP, left = context.dp(8), top = context.dp(10)))
@@ -264,7 +264,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         cover.bind(a)
         title.text = a.title
         meta.text = listOf(Play.kindOf(a), if (a.year > 0) "${a.year}" else "", s.channel, Airings.time(s, now)).filter { it.isNotEmpty() }.joinToString("  ·  ")
-        castTitle.visible(false); cast.removeAllViews()
+        castTitle.visible(false); cast.show(emptyList())
         refill {
             add(if (s.on(now)) "Oglądaj" else Play.TUNE) { Play.channel(activity, s) }
             add(Play.GUIDE) { GuideActivity.open(activity, s.item, s.start) }
@@ -312,9 +312,17 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         meta.text = listOf(KIND_LABEL[i.kind], app.tag(i), Tile.meta(i), i.region, info?.line.orEmpty(), why(i.id)).filter { it.isNotEmpty() }.joinToString("  ·  ")
         plot.text = info?.plot.orEmpty()
         val people = info?.people.orEmpty()
-        castTitle.visible(people.isNotEmpty())
-        cast.removeAllViews()
-        for (p in people) cast.addView(context.button(p.name) { setText(p) }.apply { textSize = 11f; setPadding(dp(11), dp(8), dp(11), dp(8)) }, params(WRAP, WRAP, right = dp(6)))
+        cast.show(people)
+        // Faces say by themselves what this row is, and the description needs the space.
+        castTitle.visible(people.isNotEmpty() && !cast.photos)
+        fitPlot()
+    }
+
+    /** With photos the description gets as many lines as fit above them. */
+    private fun fitPlot() {
+        val room = panel.height - panel.paddingBottom - plot.top - dp(12) - cast.tall
+        val lines = if (cast.photos && panel.height > 0) (room / plot.lineHeight).coerceIn(2, 7) else 7
+        if (plot.maxLines != lines) plot.post { plot.maxLines = lines }
     }
 
     private fun dp(v: Int) = context.dp(v)

@@ -30,13 +30,23 @@ class SeasonsView(activity: Activity, private val play: (Episode) -> Unit, priva
     var above: () -> View? = { null }
 
     init {
-        layoutManager = LinearLayoutManager(context)
+        layoutManager = Aligned()
         adapter = Rows()
         itemAnimator = null
         clipChildren = false
         clipToPadding = false
         setPadding(0, 0, 0, context.dp(20))
         isFocusable = false
+    }
+
+    /** The selected season stands at the top, so that a part of the next one always shows below it. */
+    private inner class Aligned : LinearLayoutManager(context) {
+        override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+            val by = getDecoratedTop(child) - paddingTop
+            if (by == 0 || !parent.canScrollVertically(if (by > 0) 1 else -1)) return false
+            if (immediate || held) parent.scrollBy(0, by) else parent.smoothScrollBy(0, by)
+            return true
+        }
     }
 
     /** The series whose cover replaces missing episode stills. */

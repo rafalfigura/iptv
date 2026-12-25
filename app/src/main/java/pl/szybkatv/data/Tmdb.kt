@@ -184,7 +184,7 @@ class Tmdb(private val context: Context, private val settings: Settings) {
         val minutes = o.optInt("runtime")
         val vote = o.optDouble("vote_average", 0.0)
         val cast = o.optJSONObject("credits")?.optJSONArray("cast")?.objects().orEmpty().take(12)
-            .map { Person(it.optInt("id"), it.text("name"), it.text("character")) }
+            .map { Person(it.optInt("id"), it.text("name"), it.text("character"), it.text("profile_path")) }
         val line = listOf(genres, if (minutes > 0) "$minutes min" else "", if (vote > 0) "%.1f/10".format(vote) else "")
             .filter { it.isNotEmpty() }.joinToString("  ·  ")
         return About(o.text("overview"), line, cast, o.text("poster_path"))

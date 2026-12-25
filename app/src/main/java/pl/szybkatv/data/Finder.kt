@@ -163,12 +163,17 @@ class Cast(val name: String, val tmdb: Int, val imdb: String, val titles: List<T
     val who get() = People.Who(name, tmdb, imdb, titles.map { People.Work(it.names, it.year) })
 }
 
-class Person(val id: Int, val name: String, val role: String = "") {
+/** [photo] is a TMDB path: empty when there is no photo, null when nobody has asked yet (cast stored before 0.1.7 or given by the provider). */
+class Person(val id: Int, val name: String, val role: String = "", val photo: String? = null) {
+    val picture get() = if (photo.isNullOrEmpty()) "" else "tmdbp:$photo"
+    val initials get() = name.split(' ').filter { it.isNotEmpty() }.let { w -> listOfNotNull(w.firstOrNull(), w.drop(1).lastOrNull()) }.joinToString("") { it.take(1).uppercase() }
+
+    /** The photo is the fourth field, because versions before 0.1.7 read only the first three. */
     companion object {
         fun list(s: String): List<Person> = s.split('\n').mapNotNull {
             val p = it.split('|')
-            if (p.size < 2) null else Person(p[0].toIntOrNull() ?: 0, p[1], p.getOrElse(2) { "" })
+            if (p.size < 2) null else Person(p[0].toIntOrNull() ?: 0, p[1], p.getOrElse(2) { "" }, p.getOrNull(3))
         }
-        fun text(l: List<Person>) = l.joinToString("\n") { "${it.id}|${it.name.replace('|', ' ')}|${it.role.replace('|', ' ').replace('\n', ' ')}" }
+        fun text(l: List<Person>) = l.joinToString("\n") { "${it.id}|${it.name.replace('|', ' ')}|${it.role.replace('|', ' ').replace('\n', ' ')}${if (it.photo == null) "" else "|" + it.photo}" }
     }
 }
