@@ -182,6 +182,17 @@ class AccountsTest {
         assertSame(bar.search, bar.focusSearch(bar.getChildAt(bar.childCount - 1), View.FOCUS_RIGHT))
     }
 
+    @Test fun ownStreamThatHasJustClosedIsNotABusyAccount() {
+        two(); val m = home(); val bar = bar(m.window.decorView)!!; val player = Any()
+        val busy = Health(true, "Drugie: Konto zajęte (1 z 1)", partial = true, busy = true); val dead = Health(false, "Serwer nie odpowiada")
+        app.setPlaying(player, true); app.setPlaying(player, false)
+        repeat(3) { judge(busy) }; assertFalse("to nasze własne połączenie", bar.iptv.isShown)
+        judge(dead); judge(dead); assertTrue("prawdziwa awaria nie czeka", bar.iptv.isShown)
+        judge(busy); assertFalse(bar.iptv.isShown)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(3))
+        judge(busy); judge(busy); assertTrue("ktoś inny naprawdę zajmuje konto", bar.iptv.isShown)
+    }
+
     @Test fun pinAndNoAccountsOnHome() {
         two(); app.settings.type = Query.ANY
         val m = home(); fun titles() = all(m.window.decorView).filterIsInstance<TextView>().filter { it.compoundDrawablesRelative[2] != null }.map { it.text.toString().substringBefore(" (") }

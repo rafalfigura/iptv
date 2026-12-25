@@ -8,7 +8,8 @@ import java.text.DateFormat
 import java.util.Date
 
 /** Answers the question "does IPTV work": checks the account and the server, always through the VPN. */
-class Health(val ok: Boolean, val text: String, /** Only some of the playlists work. */ val partial: Boolean = false) {
+class Health(val ok: Boolean, val text: String, /** Only some of the playlists work. */ val partial: Boolean = false,
+    /** The account itself is fine, but all its connections are in use; right after our own playback the server still counts the old stream. */ val busy: Boolean = false) {
     companion object {
         /** Only these; any other word in capitals might be a login. */
         private val ERRNO = Regex("""\b(ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENETDOWN|ENONET|EPIPE|EPERM|EACCES|EADDRNOTAVAIL|EBADF|EINVAL|EMFILE|ENOSPC|ENOENT|EPROTO|ENOTCONN|EAI_[A-Z]+)\b""")
@@ -31,11 +32,13 @@ class Health(val ok: Boolean, val text: String, /** Only some of the playlists w
                 val h = try { one(context, s, account) } catch (e: Halted) { throw e } catch (e: Vpn.Blocked) { Health(false, "Czeka na Surfsharka") }
                 catch (e: IOException) { Log.i("SzybkaTV", "IPTV: " + why(e)); failure = e; Health(false, e.message?.takeIf { it.startsWith("Serwer") } ?: "Serwer nie odpowiada") }
                 catch (e: org.json.JSONException) { Log.i("SzybkaTV", "IPTV: odpowiedź to nie dane konta"); failure = e; Health(false, "Serwer odpowiada błędnie") }
-                if (!h.ok && h.text != "Czeka na Surfsharka") (context as? pl.szybkatv.App)?.errors?.add(Errors.Area.ACCOUNT, h.text, failure, s.name, ms = android.os.SystemClock.elapsedRealtime() - from)
+                val app = context as? pl.szybkatv.App
+                if (!h.ok && h.text != "Czeka na Surfsharka" && !(h.busy && app?.lingering == true)) app?.errors?.add(Errors.Area.ACCOUNT, h.text, failure, s.name, ms = android.os.SystemClock.elapsedRealtime() - from)
                 if (h.ok) good = good ?: h
-                else bad = bad ?: Health(false, if (sources.size > 1) "${s.name}: ${h.text}" else h.text)
+                // A real failure says more than an account in use.
+                else if (bad == null || bad.busy && !h.busy) bad = Health(false, if (sources.size > 1) "${s.name}: ${h.text}" else h.text, busy = h.busy)
             }
-            return if (good != null && bad != null) Health(true, bad.text, partial = true) else bad ?: good!!
+            return if (good != null && bad != null) Health(true, bad.text, partial = true, busy = bad.busy) else bad ?: good!!
         }
 
         /** The reason without the server address: the kind of error, the HTTP code or the socket error. */
@@ -57,7 +60,7 @@ class Health(val ok: Boolean, val text: String, /** Only some of the playlists w
             account(s.id, a)
             val status = u.optString("status")
             blockedAccount(status)?.let { return Health(false, it) }
-            if (a.full) return Health(false, "Konto zajęte (${a.active} z ${a.max})")
+            if (a.full) return Health(false, "Konto zajęte (${a.active} z ${a.max})", busy = true)
             val until = u.optString("exp_date").toLongOrNull()
                 ?.let { ", do " + DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it * 1000)) }.orEmpty()
             return Health(true, "Działa$until")

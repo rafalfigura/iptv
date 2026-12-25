@@ -92,6 +92,8 @@ class App : Application() {
         main.removeCallbacks(recheck)
         when {
             h == null || h.ok && !h.partial -> { trouble = null; doubted = false }
+            // Our own stream that has just closed is not somebody else's; ask again a moment later.
+            h.busy && lingering -> { trouble = null; doubted = false; main.postDelayed(recheck, RECHECK) }
             trouble != null || doubted -> trouble = h
             else -> { doubted = true; main.postDelayed(recheck, RECHECK) }
         }
@@ -264,7 +266,9 @@ class App : Application() {
 
     private var player: Any? = null
     private var healthWaits = false
-    private var idleSince = -IDLE
+    @Volatile private var idleSince = -IDLE
+    /** The player closed so recently that the server may still count its connection. */
+    val lingering get() = idleSince > 0 && SystemClock.elapsedRealtime() - idleSince < LINGER
     private val resume = Runnable { if (vpn.connected && !playing) refreshStale() }
     /** Playlists whose refresh was interrupted by playback. */
     private val interrupted = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Long, Boolean>())
@@ -377,6 +381,8 @@ class App : Application() {
     companion object {
         /** After a first failure; a short outage or our own connection that the server still counts should not alarm anyone. */
         const val RECHECK = 20_000L
+        /** How long servers may keep counting a stream that is already closed. */
+        const val LINGER = 120_000L
         /** How long after playback a playlist may start refreshing by itself. */
         const val IDLE = 3 * 60_000L
     }
