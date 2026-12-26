@@ -55,6 +55,7 @@ class GuideView(activity: Activity, private val picked: (Item?, Slot?) -> Unit, 
     private val name = pen(11f, TEXT, true)
     private val small = pen(10f, DIM)
     private val box = RectF()
+    private val bell = context.getDrawable(pl.szybkatv.R.drawable.ic_bell)!!.mutate().apply { setTint(WAIT) }
 
     init {
         isFocusable = true
@@ -239,7 +240,9 @@ class GuideView(activity: Activity, private val picked: (Item?, Slot?) -> Unit, 
             fill.color = when { s.programme == null -> PANEL; live -> ACTIVE; else -> CARD }
             box.set(a, y.toFloat(), maxOf(a + 1, b - gap), bottom)
             c.drawRoundRect(box, pad / 2f, pad / 2f, fill)
-            val room = b - a - 2 * pad
+            val rings = s.programme != null && app.reminders.has(l.item.key, s.start)
+            if (rings) { val k = context.dp(13); val r = (b - gap - pad).toInt(); if (r - k > a) { bell.setBounds(r - k, y + pad, r, y + pad + k); bell.draw(c) } }
+            val room = b - a - 2 * pad - if (rings) context.dp(17) else 0
             if (room > pad * 5) {
                 val p = s.programme
                 if (p == null) c.drawText(short("Brak programu", small, room), a + pad, middle + small.textSize * 0.35f, small)

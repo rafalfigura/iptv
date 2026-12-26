@@ -225,6 +225,7 @@ class ActionsTest {
     @Test fun guideHasTheChannelMenu() {
         val tv = one("Jedynka"); val a = open(GuideActivity::class.java, tv.id); val v = views(a.window.decorView).filterIsInstance<GuideView>().single()
         assertEquals(tv.id, v.ids[v.row]); button(a, "Kategoria: wszystkie")
+        app.guide.day(tv.key)[1].let { app.reminders.add(tv.key, tv.name, it.title, it.start, it.end) }; v.invalidate()
         hold(v); shot(a, "program-tv")
         assertEquals(listOf("Zmień kategorię kanałów", "Opis audycji", "Oglądaj", "Dodaj do ulubionych", "Program dnia"), names().take(5)); assertFalse("Program TV" in names())
         choose("Opis audycji"); assertTrue("Opis filmu z programu." in text()); assertEquals("Oglądaj", "${dialog().getButton(DialogInterface.BUTTON_POSITIVE).text}"); dialog().dismiss()
@@ -233,8 +234,8 @@ class ActionsTest {
         v.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)); settle()
         while (started(a) != null) Unit
         key(v, KeyEvent.ACTION_DOWN); key(v, KeyEvent.ACTION_UP); settle()
-        assertTrue(text(), "Opis wieści." in text()); assertEquals("Włącz kanał teraz", "${dialog().getButton(DialogInterface.BUTTON_POSITIVE).text}")
-        dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); settle()
+        assertTrue(text(), "Opis wieści." in text()); assertEquals("Włącz kanał teraz", "${dialog().getButton(DialogInterface.BUTTON_NEGATIVE).text}")
+        dialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); settle()
         assertEquals(PlayerActivity::class.java.name, started(a)!!.component!!.className); assertEquals(v.ids.toList(), PlayQueue.channels!!.toList())
 
         // The list of favourites: a removed channel gives its place to the neighbour, and an empty list leads to the categories.
@@ -248,7 +249,7 @@ class ActionsTest {
     @Test fun programmeOfTheDayTurnsTheChannelOn() {
         val a = open(Activity::class.java); val tv = one("Jedynka"); val live = items().filter { it.kind == Kind.LIVE }.map { it.id }
         Play.schedule(a, tv, live); settle(); shadowOf(dialog()).clickOnItem(1); settle()
-        assertTrue(text(), "Opis wieści." in text() && tv.name in text()); dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); settle()
+        assertTrue(text(), "Opis wieści." in text() && tv.name in text()); dialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); settle()
         assertEquals(live, PlayQueue.channels!!.toList()); assertEquals(live.indexOf(tv.id), PlayQueue.index)
         assertNull("not a title from a list", Play.owned(app, app.guide.search("wieczorne", all).single().also { assertEquals(Airings.OTHER, it.kind) }))
     }

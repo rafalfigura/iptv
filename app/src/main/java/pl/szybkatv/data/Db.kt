@@ -458,6 +458,9 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         return true
     }
 
+    /** Also when its category or account is hidden now. */
+    fun keyed(key: String): Item? = readableDatabase.rawQuery("SELECT id FROM item WHERE key=? LIMIT 1", arrayOf(key)).map { it.getLong(0) }.firstOrNull()?.let(::item)
+
     /** The current identifier of the item with the given key, if it passes the filters. */
     fun idOf(key: String, kind: Int, f: Query): Long? {
         val args = arrayListOf(key)

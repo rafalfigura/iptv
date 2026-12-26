@@ -47,6 +47,7 @@ class SettingsTest {
             listOf("Następny odcinek", "Pytanie o wznowienie", "Rozmiar napisów", "Tło pod napisami"),
             listOf("Ułóż rzędy", "Kolejność rzędów", "Liczba rzędów kategorii", "Ukryte kategorie", "Język treści", "Jakość", "Łącz wersje tego samego tytułu", "Treści dla dorosłych"),
             listOf("Klucz TMDB", "brak", "Zajęte", "Wyczyść"),
+            listOf("Nad innymi aplikacjami"),
             listOf("Wersja", "Sprawdź aktualizacje", "Sprawdzaj automatycznie", "Szukaj aktorów także w Wikidata", pl.szybkatv.data.Tmdb.NOTICE),
         )
         for ((n, wanted) in expected.withIndex()) {

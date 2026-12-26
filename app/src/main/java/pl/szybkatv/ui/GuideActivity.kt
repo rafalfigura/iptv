@@ -34,7 +34,7 @@ class GuideActivity : Activity() {
         view = GuideView(this, ::describe) { item, s ->
             val now = System.currentTimeMillis()
             if (s.start <= now && s.end > now) Play.click(this, item, view.ids.asList())
-            else if (s.programme != null) Play.programme(this, item, s.programme, view.ids.asList())
+            else if (s.programme != null) Play.programme(this, item, s.programme, view.ids.asList(), view::invalidate)
         }
         view.hold = ::menu
         today = button("Dziś") { view.now(); view.requestFocus() }
@@ -62,7 +62,9 @@ class GuideActivity : Activity() {
         if (item == null) return choose()
         val live = view.ids.asList()
         val more = arrayListOf<Pair<String, () -> Unit>>("Zmień kategorię kanałów" to ::choose)
-        s?.programme?.let { p -> more += "Opis audycji" to { Play.programme(this, item, p, live) } }
+        s?.programme?.let { p -> more += "Opis audycji" to { Play.programme(this, item, p, live, view::invalidate) }
+            if (p.start > System.currentTimeMillis()) more += Play.reminder(this, item.key, item.name, p.title, p.start, p.end, view::invalidate)
+        }
         Play.menu(this, item, live, more, guide = false) { new ->
             app.changed()
             // The channels here are exactly those of the category that has just been hidden.

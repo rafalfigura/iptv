@@ -139,7 +139,7 @@ class BackTest {
     }
 
     @Test fun settingsAskBeforeAnything() {
-        assertTrue(Options(app).section(6).any { it.id == Options.BACK && it.name == "Wróć do poprzedniej wersji" })
+        assertTrue(Options(app).section(Options.SECTIONS.size - 1).any { it.id == Options.BACK && it.name == "Wróć do poprzedniej wersji" })
         // The screen uses the updater of the app itself.
         app.updater.apply { read = u.read; hand = u.hand }
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)

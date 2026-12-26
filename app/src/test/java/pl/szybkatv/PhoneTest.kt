@@ -149,7 +149,7 @@ class PhoneTest {
             val page = get("/?s=$n").body
             for (x in o.section(n)) if (x.tvOnly) assertFalse(x.name, ">${x.name}<" in page) else assertTrue("${Options.SECTIONS[n]}: brak „${x.name}”", PhonePage.esc(x.name) in page)
         }
-        val settings = o.section(3) + o.section(4) + o.section(6); assertTrue(settings.count { it.type == Option.Type.SWITCH } >= 6)
+        val settings = o.section(3) + o.section(4) + o.section(Options.SECTIONS.size - 1); assertTrue(settings.count { it.type == Option.Type.SWITCH } >= 6)
         for (p in everyPage()) { val r = get(p); assertEquals(p, 200, r.code); for (s in secrets) assertFalse("$p: ${s.take(8)}", s in r.body); assertFalse(p, Regex("(?i)m3u|xtream|get\\.php").containsMatchIn(r.body)) }
         assertFalse("epg.example" in get("/?s=1").body)
         assertFalse(ShadowLog.getLogs().any { l -> secrets.any { it in l.msg.orEmpty() || it in l.throwable?.stackTraceToString().orEmpty() } })

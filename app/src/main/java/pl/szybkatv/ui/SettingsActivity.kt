@@ -173,6 +173,7 @@ class SettingsActivity : Activity() {
         val id = o.id.substringAfter(':', "").toLongOrNull() ?: 0
         when {
             o.id == "vpn" -> Status.openVpn(this)
+            o.id == Options.OVERLAY -> Overlay.open(this)
             o.id == "config" -> PhoneActivity.open(this, "/config")
             o.id == "errors" -> startActivity(Intent(this, ErrorsActivity::class.java))
             o.id == "rows" -> OrderActivity.open(this, app.settings.type)
@@ -192,7 +193,7 @@ class SettingsActivity : Activity() {
     private fun run(o: Option, value: String) {
         val text = o.set(value)
         if (text.isNotEmpty()) say(text)
-        if (o.type == Option.Type.BUTTON) build() else update()
+        if (o.type == Option.Type.BUTTON || o.id.startsWith(Options.REMIND)) build() else update()
     }
 
     private fun typeIn(o: Option, now: String) {

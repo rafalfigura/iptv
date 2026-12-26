@@ -10,6 +10,8 @@ import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Showing
 import pl.szybkatv.core.DiskCache
 import pl.szybkatv.core.Kind
+import pl.szybkatv.core.Reminder
+import pl.szybkatv.core.Reminding
 import pl.szybkatv.core.Seek
 import pl.szybkatv.data.Account
 import pl.szybkatv.data.Details
@@ -264,11 +266,26 @@ object Play {
     }
 
     /** One programme of a channel: when it is on, the full description and turning the channel on. */
-    fun programme(activity: Activity, item: Item, p: Programme, live: List<Long>) {
+    fun programme(activity: Activity, item: Item, p: Programme, live: List<Long>, changed: () -> Unit = {}) {
         val now = System.currentTimeMillis()
-        AlertDialog.Builder(activity).setTitle(p.title)
+        val b = AlertDialog.Builder(activity).setTitle(p.title)
             .setMessage("${Airings.day(p.start, now).replaceFirstChar { it.uppercase() }}, ${hours(p)}  ·  ${item.name}\n\n${p.text.ifEmpty { "Brak opisu." }}")
-            .setPositiveButton(if (now in p.start until p.end) "Oglądaj" else TUNE) { _, _ -> click(activity, item, live) }.show().ignoreHeldOk()
+        if (p.start <= now) b.setPositiveButton(if (now < p.end) "Oglądaj" else TUNE) { _, _ -> click(activity, item, live) }
+        // Turning the channel on is rarely what a future broadcast is chosen for.
+        else reminder(activity, item.key, item.name, p.title, p.start, p.end, changed).let { (name, act) -> b.setPositiveButton(name) { _, _ -> act() }.setNegativeButton(TUNE) { _, _ -> click(activity, item, live) } }
+        b.show().ignoreHeldOk()
+    }
+
+    /** "Przypomnij" about a future broadcast, or removing the reminder. */
+    fun reminder(activity: Activity, key: String, channel: String, title: String, start: Long, stop: Long, changed: () -> Unit = {}): Pair<String, () -> Unit> {
+        val all = activity.app.reminders
+        val on = all.has(key, start)
+        return (if (on) "Usuń przypomnienie" else "Przypomnij") to {
+            if (on) all.remove(Reminder(key, channel, title, start, stop, start).id) else all.add(key, channel, title, start, stop)
+            Toast.makeText(activity, if (on) "Usunięto przypomnienie" else if (start - System.currentTimeMillis() > Reminding.LEAD) "Przypomnę 2 min przed początkiem" else "Przypomnę na początku", Toast.LENGTH_SHORT).show()
+            changed()
+            if (!on) Overlay.explain(activity)
+        }
     }
 
     fun kindOf(a: Airing) = when (a.kind) { Kind.MOVIE -> "Film"; Kind.SERIES -> "Serial"; else -> "" }
@@ -300,13 +317,15 @@ object Play {
         app.search {
             val text = app.guide.text(s)
             val have = owned(app, a)
+            val tv = app.db.item(s.item)
             app.ui {
                 if (activity.isFinishing) return@ui
                 val rest = others(a, s, now, 8)
                 val b = AlertDialog.Builder(activity).setTitle(a.title)
                     .setMessage(listOf(listOf(if (s.on(now)) Airings.time(s, now) else "${Airings.time(s, now)}–${Airings.hour(s.stop)}", s.channel, kindOf(a), if (a.year > 0) "${a.year}" else "").filter { it.isNotEmpty() }.joinToString("  ·  "), text.ifEmpty { "Brak opisu." }, rest).filter { it.isNotEmpty() }.joinToString("\n\n"))
-                    .setPositiveButton(if (s.on(now)) "Oglądaj" else TUNE) { _, _ -> channel(activity, s) }
                     .setNeutralButton("Pokaż w programie TV") { _, _ -> GuideActivity.open(activity, s.item, s.start) }
+                if (s.on(now) || tv == null) b.setPositiveButton(if (s.on(now)) "Oglądaj" else TUNE) { _, _ -> channel(activity, s) }
+                else reminder(activity, tv.key, s.channel, a.title, s.start, s.stop).let { (name, act) -> b.setPositiveButton(name) { _, _ -> act() }.setNegativeButton(TUNE) { _, _ -> channel(activity, s) } }
                 if (have != null) b.setNegativeButton(FROM_LIST) { _, _ -> click(activity, have) }
                 b.show().ignoreHeldOk()
             }

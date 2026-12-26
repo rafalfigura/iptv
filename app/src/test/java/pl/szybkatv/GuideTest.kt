@@ -184,14 +184,14 @@ class GuideTest {
         app.guide.refresh()
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle()
         Play.airing(a, air("diuna")); settle()
-        assertEquals("Obejrzyj z listy", dialog().getButton(DialogInterface.BUTTON_NEGATIVE).text.toString()); assertEquals("Włącz kanał teraz", dialog().getButton(DialogInterface.BUTTON_POSITIVE).text.toString())
+        assertEquals("Obejrzyj z listy", dialog().getButton(DialogInterface.BUTTON_NEGATIVE).text.toString()); assertEquals("Przypomnij", dialog().getButton(DialogInterface.BUTTON_POSITIVE).text.toString())
         val text = views(dialog().window!!.decorView).mapNotNull { (it as? android.widget.TextView)?.text?.toString() }.joinToString("\n")
         assertTrue(text, "Piasek." in text && "Także:" in text && "Dwojka" in text)
         while (shadowOf(a).nextStartedActivity != null) Unit
         dialog().getButton(DialogInterface.BUTTON_NEUTRAL).performClick(); settle()
         shadowOf(a).nextStartedActivity.let { assertEquals(GuideActivity::class.java.name, it.component!!.className); assertEquals(air("diuna").showings[0].start, it.getLongExtra("at", 0)) }
         Play.airing(a, air("kabaret")); settle()
-        assertNotEquals("not on the list", android.view.View.VISIBLE, dialog().getButton(DialogInterface.BUTTON_NEGATIVE).visibility)
+        assertEquals("not on the list", "Włącz kanał teraz", "${dialog().getButton(DialogInterface.BUTTON_NEGATIVE).text}")
         dialog().dismiss(); while (shadowOf(a).nextStartedActivity != null) Unit
         Play.airing(a, air("teraz leci")); settle()
         assertFalse("no question about one that is on", dialog().isShowing); assertEquals(PlayerActivity::class.java.name, shadowOf(a).nextStartedActivity?.component?.className)

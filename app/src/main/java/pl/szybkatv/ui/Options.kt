@@ -55,7 +55,7 @@ class Options(private val app: App) {
         }
     }
 
-    fun section(n: Int): List<Option> = when (n) { 0 -> account(); 1 -> refreshing(); 2 -> surfshark(); 3 -> playing(); 4 -> home(); 5 -> pictures(); else -> about() }
+    fun section(n: Int): List<Option> = when (n) { 0 -> account(); 1 -> refreshing(); 2 -> surfshark(); 3 -> playing(); 4 -> home(); 5 -> pictures(); 6 -> reminders(); else -> about() }
 
     /** The item with this number in any section. */
     fun find(id: String): Option? = SECTIONS.indices.firstNotNullOfOrNull { n -> section(n).firstOrNull { it.id == id } }
@@ -171,6 +171,19 @@ class Options(private val app: App) {
         note("Okładki, logotypy i opisy zostają na urządzeniu, więc po ponownym uruchomieniu nie pobierają się drugi raz. Gdy zabraknie miejsca, znikają najdawniej oglądane."),
     )
 
+    private fun reminders(): List<Option> = buildList {
+        val all = app.reminders.all
+        val now = System.currentTimeMillis()
+        add(head("Zaplanowane"))
+        for (r in all) add(Option("$REMIND${r.id}", r.title, Option.Type.ACTION, { "${pl.szybkatv.core.Airings.day(r.start, now)} ${hour(r.start)}  ·  ${r.channel}" },
+            ask = { Ask("Usunąć przypomnienie?", "${r.title}, ${pl.szybkatv.core.Airings.day(r.start, now)} ${hour(r.start)}, ${r.channel}", "Usuń") }, set = { app.reminders.remove(r.id); "" }))
+        if (all.isEmpty()) add(note("Nie ma żadnych przypomnień. Dodasz je w programie TV: OK na przyszłej audycji."))
+        add(head("Gdzie się pokazują"))
+        add(info("W Szybkiej TV") { "zawsze" })
+        add(Option(OVERLAY, "Nad innymi aplikacjami", Option.Type.ACTION, { if (Overlay.allowed(app)) "tak" else "brak zgody, OK otwiera ustawienia" }, tvOnly = true))
+        add(note("Karta pokazuje się 2 minuty przed początkiem i znika po minucie. Kanał sam się nie przełącza. Uśpione urządzenie nie budzi się, a trwającą audycję przypomni po otwarciu aplikacji."))
+    }
+
     private fun about(): List<Option> = buildList {
         val u = app.updater
         val ready = u.step == Updater.Step.READY
@@ -271,7 +284,9 @@ class Options(private val app: App) {
     companion object {
         const val INSTALL = "install"
         const val BACK = "back"
-        val SECTIONS = listOf("Konto IPTV", "Odświeżanie", "Surfshark", "Odtwarzanie i napisy", "Ekran główny", "Zdjęcia i opisy", "O aplikacji")
+        const val REMIND = "remind:"
+        const val OVERLAY = "overlay"
+        val SECTIONS = listOf("Konto IPTV", "Odświeżanie", "Surfshark", "Odtwarzanie i napisy", "Ekran główny", "Zdjęcia i opisy", "Przypomnienia", "O aplikacji")
         val PICTURES = SECTIONS.indexOf("Zdjęcia i opisy")
         val modes = OrderActivity.MODES.mapIndexed { n, t -> t.lowercase() to n }
         private val SIZES = listOf("małe" to 0, "średnie" to 1, "duże" to 2)

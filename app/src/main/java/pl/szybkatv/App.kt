@@ -24,6 +24,7 @@ import pl.szybkatv.data.Item
 import pl.szybkatv.data.Line
 import pl.szybkatv.data.Net
 import pl.szybkatv.data.Query
+import pl.szybkatv.data.Reminders
 import pl.szybkatv.data.Settings
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Tmdb
@@ -32,6 +33,7 @@ import pl.szybkatv.data.Updater
 import pl.szybkatv.data.Vpn
 import pl.szybkatv.data.Wikidata
 import pl.szybkatv.ui.Images
+import pl.szybkatv.ui.ReminderCard
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -43,6 +45,8 @@ class App : Application() {
     lateinit var images: Images
     lateinit var vpn: Vpn
     lateinit var guide: Guide
+    val reminders by lazy { Reminders(this) }
+    val card by lazy { ReminderCard(this) }
     /** Player connections. */
     val line = Line { vpn.client }
     lateinit var finder: Finder
@@ -134,6 +138,7 @@ class App : Application() {
         retag()
         updater.start()
         RefreshJob.schedule(this)
+        reminders.schedule()
     }
 
     /** Counts visible screens, so that Surfshark is checked only when somebody is watching. */
@@ -141,11 +146,11 @@ class App : Application() {
         private var shown = 0
         override fun onActivityStarted(a: Activity) { if (shown++ == 0) vpn.visible = true; images.wake() }
         override fun onActivityStopped(a: Activity) { if (--shown == 0) vpn.visible = false }
-        override fun onActivityCreated(a: Activity, state: Bundle?) = Unit
-        override fun onActivityResumed(a: Activity) = Unit
-        override fun onActivityPaused(a: Activity) = Unit
+        override fun onActivityCreated(a: Activity, state: Bundle?) = card.created(a)
+        override fun onActivityResumed(a: Activity) = card.resumed(a)
+        override fun onActivityPaused(a: Activity) = card.paused(a)
         override fun onActivitySaveInstanceState(a: Activity, state: Bundle) = Unit
-        override fun onActivityDestroyed(a: Activity) = Unit
+        override fun onActivityDestroyed(a: Activity) = card.destroyed(a)
     }
 
     fun ui(block: () -> Unit) { main.post(block) }
@@ -391,7 +396,7 @@ class App : Application() {
 
     /** The TV guide refreshes every 12 hours and after every playlist load. */
     fun refreshGuide() = imports.execute {
-        if (guide.isStale && vpn.connected && !playing) try { guide.refresh(); ui { changed(); onStatus?.invoke(status, true) } }
+        if (guide.isStale && vpn.connected && !playing) try { guide.refresh(); reminders.refresh(); ui { changed(); onStatus?.invoke(status, true) } }
         catch (e: Exception) { Log.w("SzybkaTV", "Program TV: ${e.javaClass.simpleName}"); errors.add(Errors.Area.GUIDE, "Nie udało się odświeżyć programu TV", e) }
     }
 }

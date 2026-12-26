@@ -160,6 +160,9 @@ class PlayerActivity : Activity() {
     }
     private val unplugged = Runnable { if (!PlayQueue.isLive && !paused && !ui.asking) { Log.i("SzybkaTV", "Pauza: wyjście dźwięku zniknęło"); togglePause(false) } }
 
+    /** Another player is about to take over the queue. */
+    fun leave() { shut(); finish() }
+
     private fun shut() {
         if (player == null) return
         // After returning, the film waits for the viewer at the same place. An unanswered question about resuming is asked again.
@@ -703,7 +706,9 @@ class PlayerActivity : Activity() {
         val at = System.currentTimeMillis()
         val rows = arrayListOf(Choice("Program dnia"))
         for (x in day) rows += Choice("${hour(x.start)}  ${x.title}", x.start <= at && x.end > at) {
-            AlertDialog.Builder(this).setTitle(x.title).setMessage("${hours(x)}\n\n${x.text.ifEmpty { "Brak opisu." }}").show()
+            val b = AlertDialog.Builder(this).setTitle(x.title).setMessage("${hours(x)}\n\n${x.text.ifEmpty { "Brak opisu." }}")
+            current?.item?.takeIf { x.start > System.currentTimeMillis() }?.let { i -> Play.reminder(this, i.key, i.name, x.title, x.start, x.end).let { (name, act) -> b.setPositiveButton(name) { _, _ -> act() } } }
+            b.show()
         }
         if (day.isEmpty()) rows += Choice("Brak programu")
         rows += Choice("Program wszystkich kanałów", false) { allGuide() }

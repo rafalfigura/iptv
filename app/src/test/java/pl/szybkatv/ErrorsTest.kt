@@ -130,7 +130,7 @@ class ErrorsTest {
         fun list(v: View): StableList? = v as? StableList ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { list(g.getChildAt(it)) } }
         val l = list(a.window.decorView)!!; l.performItemClick(l.getChildAt(1), 1, 1); settle(3)
         assertTrue("HttpError HTTP 503" in shadowOf(ShadowDialog.getLatestDialog() as android.app.AlertDialog).message.toString())
-        assertTrue(Options(app).section(6).any { it.id == "errors" }); assertFalse("błąd" in Config.text(app))
+        assertTrue(Options(app).section(Options.SECTIONS.size - 1).any { it.id == "errors" }); assertFalse("błąd" in Config.text(app))
     }
 
     // ---------- Episodes ----------
