@@ -108,6 +108,10 @@ class Tile(private val app: App, context: Context, private val look: Look, width
     private var picture: Bitmap? = null
     private var name = ""
     private var info = ""
+    /** The rating next to the line of details of a poster, when there is room for both. */
+    private var rate = ""
+    private var rateWidth = 0f
+    private var infoWidth = 0f
     private var title: StaticLayout? = null
     private var titleRows = 0
     private var done = 0f
@@ -144,7 +148,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         val now = System.currentTimeMillis()
         val s = a.next(now) ?: a.showings.last()
         item = null; air = a
-        tag = ""; tagWidth = 0f
+        tag = ""; tagWidth = 0f; rate = ""
         done = if (s.on(now)) (now - s.start).toFloat() / (s.stop - s.start) else 0f
         val room = box.width() - 2 * pad
         name = TextUtils.ellipsize(a.title, small, room, TextUtils.TruncateAt.END).toString()
@@ -176,7 +180,10 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         // Hours only in full: cut in half they say nothing.
         val fits = if (live && now != null && tiny.measureText(more) > room) now.title else more
         info = TextUtils.ellipsize(fits, tiny, room, TextUtils.TruncateAt.END).toString()
-        contentDescription = if (i == null) "…" else listOf(KIND_LABEL[i.kind], full, more, tag).filter { it.isNotEmpty() }.joinToString(", ")
+        infoWidth = tiny.measureText(info)
+        rate = if (poster && i != null && !live) rating(i) else ""
+        rateWidth = if (rate.isEmpty()) 0f else tiny.measureText(rate)
+        contentDescription = if (i == null) "…" else listOf(KIND_LABEL[i.kind], full, more, if (rate.isEmpty()) "" else "ocena $rate", tag).filter { it.isNotEmpty() }.joinToString(", ")
         if (i == null) { app.images.forget(this); show(null) } else app.images.art(this, art(i))
         layoutTitle()
         invalidate()
@@ -204,6 +211,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
             val y = box.top + pictureH + dp(3f) - small.fontMetrics(0)
             c.drawText(name, box.left + dp(2f), y, small)
             c.drawText(info, box.left + dp(2f), y + dp(14f), tiny)
+            rate(c, dp(2f), y + dp(14f))
         } else {
             c.drawBitmap(p, box.left, box.top, copy)
             icon(c, i.kind)
@@ -264,9 +272,18 @@ class Tile(private val app: App, context: Context, private val look: Look, width
     private fun foot(c: Canvas, first: String): Float {
         var y = box.bottom - dp(6f)
         if (done > 0f) { y -= dp(4f); bar(c, box.left + pad, y, box.right - pad); y -= dp(2f) }
-        if (info.isNotEmpty()) { c.drawText(info, box.left + pad, y - tiny.fontMetrics(1), tiny); y -= dp(14f) }
+        if (info.isNotEmpty() || rate.isNotEmpty()) { c.drawText(info, box.left + pad, y - tiny.fontMetrics(1), tiny); rate(c, pad, y - tiny.fontMetrics(1)); y -= dp(14f) }
         if (first.isNotEmpty()) { c.drawText(first, box.left + pad, y - small.fontMetrics(1), small); y -= dp(15f) }
         return y
+    }
+
+    /** On the right of the line of details. A longer line wins, because it says more. */
+    private fun rate(c: Canvas, side: Float, y: Float) {
+        if (rate.isEmpty() || infoWidth + dp(5f) + rateWidth > box.width() - 2 * side) return
+        val was = tiny.color
+        tiny.color = TEXT
+        c.drawText(rate, box.right - side - rateWidth, y, tiny)
+        tiny.color = was
     }
 
     /** Progress on a dark track is visible on the tile and on every photo. */
@@ -326,6 +343,9 @@ class Tile(private val app: App, context: Context, private val look: Look, width
             return listOf(a.icon, tmdb).filter { it.isNotEmpty() }
         }
 
+        /** "7,8"; empty when the playlist gives none or something that is not on the scale to 10. */
+        fun rating(i: Item) = if (i.rating >= 0.05f && i.rating <= 10f) "%.1f".format(Locale.ROOT, i.rating).replace('.', ',') else ""
+
         fun meta(i: Item) = listOf(if (i.year > 0) "${i.year}" else "", Quality.label(i.quality), if (i.fav) "★" else "")
             .filter { it.isNotEmpty() }.joinToString("  ·  ")
 
@@ -343,7 +363,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
             fun date(t: Long) = (t + zone.getOffset(t)) / day
             val days = date(System.currentTimeMillis()) - date(i.added * 1000)
             val at = when { days <= 0L -> "dziś"; days == 1L -> "wczoraj"; else -> "$days dni temu" }
-            return if (i.newEpisodes) "nowe odcinki  ·  $at" else "dodano $at"
+            return if (i.newEpisodes) "nowe odcinki  ·  $at" else at
         }
     }
 }

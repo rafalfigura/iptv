@@ -39,8 +39,7 @@ object Play {
     fun fetch(app: App, i: Item, others: Boolean = true): Fetched {
         val source = app.db.source(i.source) ?: return Fetched(i, null, "Tego konta już nie ma.")
         if (!source.xtream) return Fetched(i, carried(i, Details("", "", if (i.kind == Kind.SERIES) app.db.episodes(i.id) else emptyList())))
-        // The account data is a part of the key, because the answer belongs to it.
-        val key = "${i.key} ${source.url} ${source.user}"
+        val key = key(i, source)
         var why = ""
         var from = 0L
         for (attempt in 1..2) try {
@@ -58,15 +57,29 @@ object Play {
             if (attempt == 2 || !again(e)) break
             Thread.sleep(PAUSE)
         }
-        if (i.kind == Kind.SERIES) app.episodes.get(key)?.let { hit ->
-            try { return Fetched(i, carried(i, Xtream.read(source, hit.bytes.toString(Charsets.UTF_8), app.db)), "$why Pokazuję listę odcinków zapisaną wcześniej.") } catch (e: Exception) { }
-        }
+        saved(app, i)?.let { return Fetched(i, it.details, "$why Pokazuję listę odcinków zapisaną wcześniej.") }
         if (others) for (o in app.db.versions(i.id)) {
             val other = app.db.item(o)?.takeIf { it.source != i.source } ?: continue
             fetch(app, other, others = false).let { if (it.details?.episodes?.isNotEmpty() == true || it.details != null && i.kind != Kind.SERIES) return it }
         }
         return Fetched(i, null, why)
     }
+
+    /** The account data is a part of the key, because the answer belongs to it. */
+    private fun key(i: Item, source: pl.szybkatv.data.Source) = "${i.key} ${source.url} ${source.user}"
+
+    /** Episodes the account server gave last time, with the present progress; [fresh] when that was within a day. */
+    class Saved(val details: Details, val fresh: Boolean)
+
+    /** Off the main thread, without the network; null when nothing is stored. */
+    fun saved(app: App, i: Item): Saved? {
+        val source = (if (i.kind == Kind.SERIES) app.db.source(i.source) else null)?.takeIf { it.xtream } ?: return null
+        val hit = app.episodes.get(key(i, source)) ?: return null
+        return try { Saved(carried(i, Xtream.read(source, hit.bytes.toString(Charsets.UTF_8), app.db)), hit.fresh) } catch (e: Exception) { null }
+    }
+
+    /** Today's stored list is enough to play, unless everything on it has been watched: there may be a new episode by now. */
+    private fun ready(app: App, show: Item): Fetched? = saved(app, show)?.takeIf { s -> s.fresh && next(s.details.episodes)?.let { !it.seen || it.pos > 0 } == true }?.let { Fetched(show, it.details) }
 
     private const val PAUSE = 1_500L
 
@@ -97,7 +110,7 @@ object Play {
         val done = Seek.done(show.pos, show.dur)
         return Details(d.plot, d.info, d.episodes.map { e ->
             if ("S${e.season} O${e.number}" != show.episode) e
-            else Episode(e.season, e.number, e.title, e.url, e.key, e.userAgent, e.referer, if (done) 0 else show.pos, show.dur, e.seen || done, Episode.ELSEWHERE, e.image)
+            else Episode(e.season, e.number, e.title, e.url, e.key, e.userAgent, e.referer, if (done) 0 else show.pos, show.dur, e.seen || done, Episode.ELSEWHERE, e.image, e.plot, e.line)
         }, d.cast)
     }
 
@@ -129,14 +142,19 @@ object Play {
             // Pressing OK again and again would only make a longer queue of the same questions.
             if (loading == i.id) return
             loading = i.id
-            Toast.makeText(activity, "Wczytuję odcinki…", Toast.LENGTH_SHORT).show()
         }
         app.soon {
             if (i.kind == Kind.MOVIE) {
                 val p = PlayQueue.of(app, i) ?: return@soon
                 return@soon app.ui { if (!activity.isDestroyed) { PlayQueue.vod(listOf(p), 0, ask = ask); open(activity) } }
             }
-            val got = try { fetch(app, app.db.item(app.db.continued(i.id)) ?: i) } catch (e: Exception) {
+            val got = try {
+                val show = app.db.item(app.db.continued(i.id)) ?: i
+                ready(app, show) ?: run {
+                    app.ui { if (!activity.isDestroyed) Toast.makeText(activity, "Wczytuję odcinki…", Toast.LENGTH_SHORT).show() }
+                    fetch(app, show)
+                }
+            } catch (e: Exception) {
                 // Otherwise OK on this series would do nothing until the app is restarted.
                 app.ui { loading = 0; if (!activity.isDestroyed) Toast.makeText(activity, "Nie udało się wczytać odcinków", Toast.LENGTH_LONG).show() }
                 throw e

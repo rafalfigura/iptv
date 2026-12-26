@@ -57,6 +57,7 @@ class Episode(
     val userAgent: String, val referer: String, val pos: Long, val dur: Long, val seen: Boolean,
     /** When it was last watched; 0 when never. */ val played: Long = 0,
     /** A still from the episode, if the provider gives one. */ val image: String = "",
+    /** What it is about. */ val plot: String = "", /** When it was first shown and how long it is. */ val line: String = "",
 ) {
     /** [played] of an episode watched only as another version of the series. */
     companion object { const val ELSEWHERE = 1L }

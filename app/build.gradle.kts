@@ -12,7 +12,7 @@ android {
         applicationId = "pl.szybkatv"
         minSdk = 23
         targetSdk = 34
-        versionName = "0.1.7"
+        versionName = "0.1.8"
         // 0.1.4 is 10400: the numbers up to the next version are for the way back to earlier ones, see .github/release/back.py.
         versionCode = versionName!!.split('.').map(String::toInt).let { (major, minor, patch) ->
             require(minor < 100 && patch < 100) { "The last two numbers of the version must be at most 99" }

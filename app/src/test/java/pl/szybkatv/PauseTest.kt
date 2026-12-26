@@ -29,6 +29,7 @@ import pl.szybkatv.ui.PlayQueue
 import pl.szybkatv.ui.Playable
 import pl.szybkatv.ui.PlayerActivity
 import pl.szybkatv.ui.PlayerUi
+import pl.szybkatv.ui.hour
 import java.lang.reflect.Proxy
 import java.time.Duration
 
@@ -101,6 +102,14 @@ class PauseTest {
         assertEquals("otwarte ponownie", 1, fake.opened); assertEquals("w tym samym miejscu", 100_000L, fake.pos); assertFalse("pauza zostaje", fake.play)
         press(KeyEvent.KEYCODE_MEDIA_PLAY); assertTrue(fake.play)
         vpn(false); vpn(true); assertTrue("bez pauzy gra dalej", fake.play)
+    }
+
+    /** 1000 seconds long and at 100, so it ends in 15 minutes. */
+    @Test fun showsWhenItEnds() {
+        fun ends(left: Long) = "koniec o ${hour(System.currentTimeMillis() + left)}"
+        val before = ends(900_000); press(KeyEvent.KEYCODE_MEDIA_PAUSE); settle(1_000)
+        assertTrue("${ui.end.text}", ui.end.isShown && "${ui.end.text}" in listOf(before, ends(900_000)))
+        fake.dur = -1; settle(2_000); assertEquals("", "${ui.end.text}")
     }
 
     @Test fun pauseSurvivesErrorAndRetry() {

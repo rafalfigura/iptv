@@ -7,6 +7,7 @@ import org.json.JSONObject
 import pl.szybkatv.core.Coalescer
 import pl.szybkatv.core.DiskCache
 import pl.szybkatv.core.EpisodeMatch
+import pl.szybkatv.core.EpisodeText
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Names
 import pl.szybkatv.core.Search
@@ -156,6 +157,14 @@ class Tmdb(private val context: Context, private val settings: Settings) {
         if (season == 0 || total == 0 && EpisodeMatch.fold(title).isEmpty()) return ""
         val all = episodes(show)
         return (EpisodeMatch.byTitle(all, title) ?: EpisodeMatch.byNumber(all, number, total))?.still.orEmpty()
+    }
+
+    /** Description and the line with the date and length. Only when the season has as many episodes on the playlist ([count]) as here: otherwise the numbers may mean something else. */
+    fun episode(show: Int, season: Int, number: Int, count: Int): Pair<String, String>? {
+        val all = season(show, season)
+        if (all.size != count) return null
+        val e = all.firstOrNull { it.optInt("episode_number") == number } ?: return null
+        return e.text("overview") to EpisodeText.line(e.text("air_date"), e.optInt("runtime"))
     }
 
     private fun clean(name: String) = junk.replace(name, " ").replace(Regex("\\s+"), " ").trim().ifEmpty { name }

@@ -49,7 +49,7 @@ import java.io.IOException
 
 /**
  * When the controls are hidden: OK shows them (a film stops then), in a film left/right seek,
- * and on TV up/down change the channel, a held left returns to the previous one, digits jump to a number.
+ * and on TV up/down change the channel, right opens the list of channels, a held left returns to the previous one, digits jump to a number.
  */
 @OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
@@ -174,7 +174,7 @@ class PlayerActivity : Activity() {
         player?.release()
         player = null
         request++
-        ui.closeAsk(); ui.closeCard()
+        ui.closeAsk(); ui.closeCard(); ui.channels.close()
         seekTo = -1
         app.setPlaying(this, false)
     }
@@ -603,7 +603,7 @@ class PlayerActivity : Activity() {
     private fun touch() { handler.removeCallbacks(hide); handler.postDelayed(hide, 4_000) }
 
     private fun full() { controls(); ui.show(PlayerUi.Mode.FULL); draw(); if (current?.part != null) episodes(current!!.part!!.season); touch() }
-    private fun peek() { if (ui.mode == PlayerUi.Mode.HIDDEN) ui.show(PlayerUi.Mode.PEEK); draw(); touch() }
+    private fun peek() { if (ui.channels.isOpen) return; if (ui.mode == PlayerUi.Mode.HIDDEN) ui.show(PlayerUi.Mode.PEEK); draw(); touch() }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -623,6 +623,7 @@ class PlayerActivity : Activity() {
         val dur = p.duration
         ui.time.text = (if (seekTo >= 0) "» " else "") + Seek.time(at)
         ui.total.text = if (dur > 0) Seek.time(dur) else ""
+        ui.end.text = if (dur > 0) "koniec o ${hour(System.currentTimeMillis() + dur - at)}" else ""
         ui.bar.show(if (dur > 0) at.toFloat() / dur else 0f)
         ui.bar.visibility = android.view.View.VISIBLE
     }
@@ -848,6 +849,7 @@ class PlayerActivity : Activity() {
     private fun back() {
         when {
             ui.asking -> finish()
+            ui.channels.isOpen -> ui.channels.close()
             ui.panelOpen -> { ui.closePanel(); touch() }
             ui.cardOpen -> { cardOff = true; ui.closeCard() }
             ui.mode == PlayerUi.Mode.FULL -> { ui.show(PlayerUi.Mode.HIDDEN); if (!PlayQueue.isLive && player?.playWhenReady == false) finish() }
@@ -865,6 +867,10 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_BACK -> { if (first) backDown = true else if (!down && backDown) { backDown = false; back() }; return true }
             KeyEvent.KEYCODE_MENU -> { if (first) menu(); return true }
         }
+        // The rest of a press that closed the list must not do anything underneath.
+        if (event.keyCode == spent) { if (!down) spent = 0; if (!first) return true }
+        spent = 0
+        if (ui.channels.isOpen && listKey(event.keyCode, down, first)) return true
         if (ui.cardOpen && event.keyCode in PAUSING) { mediaKey(event.keyCode, down, first); return true }
         if (ui.asking || ui.panelOpen || ui.cardOpen) { touch(); return super.dispatchKeyEvent(event) }
         if (PlayQueue.isLive) { if (channelKey(event, down, first)) return true } else if (mediaKey(event.keyCode, down, first)) return true
@@ -885,6 +891,32 @@ class PlayerActivity : Activity() {
     }
 
     private var backDown = false
+    /** The key whose press closed the list of channels, until it is released. */
+    private var spent = 0
+
+    /** Up and down choose, OK turns the channel on, left closes. Digits and channel keys close the list and work as always. */
+    private fun listKey(key: Int, down: Boolean, first: Boolean): Boolean {
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_UP -> if (down) ui.channels.move(-1, held = !first)
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (down) ui.channels.move(1, held = !first)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {}
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (first) { spent = key; ui.channels.close() }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (first) { spent = key; ui.channels.close(); switchTo(ui.channels.at) }
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_INFO,
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> { if (first) ui.channels.close(); return false }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun channelList() {
+        val all = PlayQueue.channels ?: return
+        if (all.size < 2) return peek()
+        handler.removeCallbacks(jumpTo); digits = ""
+        handler.removeCallbacks(hide)
+        ui.show(PlayerUi.Mode.HIDDEN)
+        ui.channels.open(all, PlayQueue.index)
+    }
 
     /** Playback keys work with the controls open too. */
     private fun mediaKey(key: Int, down: Boolean, first: Boolean): Boolean {
@@ -934,7 +966,7 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_UP -> if (down) switchTo(PlayQueue.index + 1)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (down) switchTo(PlayQueue.index - 1)
             KeyEvent.KEYCODE_DPAD_LEFT -> { if (first) peek(); if (down && event.isLongPress) previousChannel() }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (first) peek()
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (first) channelList()
             else -> return super.dispatchKeyEvent(event)
         }
         return true

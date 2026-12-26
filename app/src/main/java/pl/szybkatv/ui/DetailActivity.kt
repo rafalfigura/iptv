@@ -10,6 +10,7 @@ import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Seek
 import pl.szybkatv.data.Details
 import pl.szybkatv.data.Episode
+import pl.szybkatv.data.Info
 import pl.szybkatv.data.Item
 
 /** Film: description and playback. Series: seasons and episodes. */
@@ -100,7 +101,7 @@ class DetailActivity : Activity() {
         item = i
         title.text = i.name
         app.images.load(poster, i.cover, dp(200), dp(300), i.tmdb)
-        meta.text = listOf(about(i), line).filter { it.isNotEmpty() }.joinToString("\n")
+        meta.text = facts(i)
         val focused = buttons.indexOfChild(buttons.focusedChild)
         buttons.removeAllViews()
         fun add(text: String, act: () -> Unit) = buttons.addView(button(text, act), params(WRAP, WRAP, right = dp(8)))
@@ -161,11 +162,25 @@ class DetailActivity : Activity() {
         buttons.getChildAt(buttons.childCount - 1).requestFocus()
     }
 
+    /** What is stored shows at once, and the server only corrects it. */
     private fun fetch(i: Item): Unit = app.soon {
+        val old = Play.saved(app, i)?.details?.takeIf { it.episodes.isNotEmpty() }
+        val known = app.infos.saved(i.key)
+        if (old != null || known != null) app.ui {
+            if (isDestroyed) return@ui
+            if (old != null) take(i, old)
+            if (known != null) describe(i, known, old)
+            if (old != null || i.kind == Kind.MOVIE) message.visible(false)
+        }
+        // The account server knows nothing more about a film than what is stored.
+        if (i.kind == Kind.MOVIE && known != null) {
+            val info = app.infos.load(i, asked = true) ?: return@soon
+            return@soon app.ui { if (!isDestroyed) describe(i, info, null) }
+        }
         val got = Play.fetch(app, i)
         val result = got.details
         // A description may wait; episodes should not.
-        if (i.kind == Kind.SERIES && result != null) app.ui { if (!isDestroyed) { from = got.show; details = result; if (result.episodes.isNotEmpty()) showSeasons(result.episodes) } }
+        if (i.kind == Kind.SERIES && result != null) app.ui { if (!isDestroyed) take(got.show, result) }
         val info = app.infos.load(i, result.takeIf { got.why.isEmpty() && got.show.id == i.id }, asked = true)
         app.ui {
             if (isDestroyed) return@ui
@@ -178,19 +193,35 @@ class DetailActivity : Activity() {
             message.visible(message.text.isNotEmpty())
             if (result == null) { if (i.kind == Kind.SERIES && details == null) retry(i); return@ui }
             for (n in 0 until buttons.childCount) buttons.getChildAt(n)?.takeIf { it.tag == RETRY }?.let { b -> val had = b.isFocused; buttons.removeView(b); if (had) firstButton()?.requestFocus() }
-            from = got.show
-            details = result
-            cast.show(info?.people.orEmpty())
-            // Photos need room; the rest of the text is under "Opis".
-            if (i.kind == Kind.MOVIE) plot.maxLines = if (cast.photos) 5 else 7
-            val text = info?.plot.orEmpty().ifEmpty { result.plot }
-            plot.text = text
-            plot.visible(text.isNotEmpty())
-            line = info?.line.orEmpty().ifEmpty { result.info }
-            meta.text = listOf(about(i), line).filter { it.isNotEmpty() }.joinToString(if (i.kind == Kind.SERIES) "  ·  " else "\n")
-            if (result.episodes.isNotEmpty()) showSeasons(result.episodes)
+            take(got.show, result)
+            describe(i, info, result)
         }
     }
+
+    /** The same episodes again change nothing: the viewer may already be choosing one. */
+    private fun take(show: Item, d: Details) {
+        from = show
+        val new = d.episodes.map { listOf(it.key, it.url, it.title, it.pos, it.dur, it.seen, it.played, it.image, it.plot, it.line) }
+        if (details != null && new == taken) return
+        taken = new
+        details = d
+        if (d.episodes.isNotEmpty()) showSeasons(d.episodes)
+    }
+    private var taken: List<Any>? = null
+
+    /** Description, cast and the line of details; [d] helps where [info] has nothing. */
+    private fun describe(i: Item, info: Info?, d: Details?) {
+        cast.show(info?.people.orEmpty())
+        // Photos need room; the rest of the text is under "Opis".
+        if (i.kind == Kind.MOVIE) plot.maxLines = if (cast.photos) 5 else 7
+        val text = info?.plot.orEmpty().ifEmpty { d?.plot.orEmpty() }
+        if ("${plot.text}" != text) plot.text = text
+        plot.visible(text.isNotEmpty())
+        line = info?.line.orEmpty().ifEmpty { d?.info.orEmpty() }
+        meta.text = facts(item ?: i)
+    }
+
+    private fun facts(i: Item) = listOf(about(i), line).filter { it.isNotEmpty() }.joinToString(if (i.kind == Kind.SERIES) "  ·  " else "\n")
 
     /** The first time it opens where the viewer finished. */
     private fun showSeasons(all: List<Episode>) {
@@ -205,19 +236,41 @@ class DetailActivity : Activity() {
         app.ui { PlayQueue.vod(listOf(p), 0, ask = true); Play.open(this) }
     }
 
-    /** Held OK on an episode. The menu has already asked, so nothing asks again. */
+    /** Held OK on an episode: what it is about and where to start. The menu has already asked, so nothing asks again. */
     private fun episodeMenu(e: Episode) {
-        val options = arrayListOf<Pair<String, () -> Unit>>()
-        if (Seek.canResume(e.pos, e.dur)) { options += "Wznów" to { playEpisode(e, ask = false) }; options += "Od początku" to { playEpisode(e, ask = false, restart = true) } }
-        else options += "Odtwórz" to { playEpisode(e) }
-        AlertDialog.Builder(this).setTitle(SeasonsView.asItem(e, item, 0, 0).name).setItems(options.map { it.first }.toTypedArray()) { _, n -> options[n].second() }.show().ignoreHeldOk()
+        val name = SeasonsView.asItem(e, item, 0, 0).name
+        val resume = Seek.canResume(e.pos, e.dur)
+        val number = (from ?: item)?.number ?: 0
+        val ask = (e.plot.isEmpty() || e.line.isEmpty()) && number > 0 && app.tmdb.enabled
+        // A playlist without an account knows nothing about its episodes.
+        if (e.plot.isEmpty() && e.line.isEmpty() && !ask) {
+            val options = arrayListOf<Pair<String, () -> Unit>>()
+            if (resume) { options += "Wznów" to { playEpisode(e, ask = false) }; options += "Od początku" to { playEpisode(e, ask = false, restart = true) } }
+            else options += "Odtwórz" to { playEpisode(e) }
+            AlertDialog.Builder(this).setTitle(name).setItems(options.map { it.first }.toTypedArray()) { _, n -> options[n].second() }.show().ignoreHeldOk()
+            return
+        }
+        fun text(line: String, plot: String) = listOf(line, plot).filter { it.isNotEmpty() }.joinToString("\n\n")
+        val b = AlertDialog.Builder(this).setTitle(name).setMessage(text(e.line, e.plot.ifEmpty { if (ask) "Wczytuję opis…" else "Brak opisu." }))
+        if (resume) b.setPositiveButton("Wznów od ${Seek.time(e.pos)}") { _, _ -> playEpisode(e, ask = false) }.setNegativeButton("Od początku") { _, _ -> playEpisode(e, ask = false, restart = true) }
+        else b.setPositiveButton("Odtwórz") { _, _ -> playEpisode(e) }
+        val d = b.show()
+        d.ignoreHeldOk()
+        // By itself the window selects the text, and OK would do nothing.
+        d.getButton(AlertDialog.BUTTON_POSITIVE)?.run { post { requestFocus() } }
+        if (!ask) return
+        val count = SeasonsView.count(details?.episodes.orEmpty().filter { it.season == e.season })
+        app.net {
+            val more = try { app.tmdb.episode(number, e.season, e.number, count) } catch (x: java.io.IOException) { null }
+            app.ui { if (d.isShowing) d.setMessage(text(e.line.ifEmpty { more?.second.orEmpty() }, e.plot.ifEmpty { more?.first.orEmpty() }.ifEmpty { "Brak opisu." })) }
+        }
     }
 
     private fun playEpisode(chosen: Episode) = playEpisode(chosen, ask = true)
     private fun playEpisode(chosen: Episode, ask: Boolean, restart: Boolean = false) {
         val show = from ?: item ?: return
         val all = details?.episodes ?: return
-        PlayQueue.vod(Play.queue(show, all), all.indexOf(chosen).coerceAtLeast(0), ask = ask, restart = restart)
+        PlayQueue.vod(Play.queue(show, all), (all.indexOf(chosen).takeIf { it >= 0 } ?: all.indexOfFirst { it.key == chosen.key }).coerceAtLeast(0), ask = ask, restart = restart)
         Play.open(this)
     }
 

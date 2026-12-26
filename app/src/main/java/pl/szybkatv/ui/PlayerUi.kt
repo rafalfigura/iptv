@@ -43,6 +43,8 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
     // bottom
     val time = text(13f)
     val total = text(13f, DIM)
+    /** When the film will be over. */
+    val end = text(13f, DIM)
     val bar = Bar(activity).apply { setBackgroundColor(0xFF3A4455.toInt()) }
     val channel = text(20f, bold = true)
     val programme = text(13f)
@@ -55,7 +57,7 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
         if (live) {
             addView(channel); addView(programme, params(MATCH, WRAP, top = dp(2)))
             addView(bar, params(MATCH, dp(4), top = dp(6), bottom = dp(4))); addView(next)
-        } else addView(activity.row().apply { addView(time); addView(bar, params(0, dp(6), 1f, left = dp(12), right = dp(12))); addView(total) })
+        } else addView(activity.row().apply { addView(time); addView(bar, params(0, dp(6), 1f, left = dp(12), right = dp(12))); addView(total); addView(end, params(WRAP, WRAP, left = dp(12))) })
         addView(buttons, params(MATCH, dp(36), top = dp(10)))
         addView(seasonTitle, params(MATCH, WRAP, top = dp(10), bottom = dp(2)))
         // The row sticks out at the sides, so that tiles line up with the title and the selected one is not cut off.
@@ -69,12 +71,15 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
     private val ask = activity.column().apply { background = context.box(PANEL, 9); setPadding(dp(22), dp(18), dp(22), dp(18)); visible(false) }
     private val card = activity.column().apply { background = context.box(PANEL, 9); setPadding(dp(16), dp(12), dp(16), dp(12)); visible(false) }
 
+    val channels = ChannelList(activity).apply { visible(false) }
+
     init {
         addView(top, LayoutParams(MATCH, WRAP, Gravity.TOP)); addView(bottom, LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
         addView(message, LayoutParams(WRAP, WRAP, Gravity.CENTER).apply { setMargins(dp(120), 0, dp(120), 0) })
         addView(card, LayoutParams(dp(285), WRAP, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(30), dp(30)) })
         addView(ask, LayoutParams(dp(360), WRAP, Gravity.CENTER))
         addView(panel, LayoutParams(dp(285), WRAP, Gravity.END or Gravity.CENTER_VERTICAL).apply { setMargins(0, dp(20), dp(30), dp(20)) })
+        addView(channels, LayoutParams(dp(300), MATCH, Gravity.END).apply { setMargins(0, dp(16), dp(16), dp(16)) })
         top.visible(false); bottom.visible(false); episodes("", emptyList())
     }
 
@@ -254,7 +259,7 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
 
     val asking get() = ask.visibility == View.VISIBLE
 
-    fun ask(title: String, text: String, first: Pair<String, () -> Unit>, second: Pair<String, () -> Unit>) = box(ask, title, text, first, second)
+    fun ask(title: String, text: String, first: Pair<String, () -> Unit>, second: Pair<String, () -> Unit>) { channels.close(); box(ask, title, text, first, second) }
     fun closeAsk() = ask.visible(false)
 
     val cardOpen get() = card.visibility == View.VISIBLE
