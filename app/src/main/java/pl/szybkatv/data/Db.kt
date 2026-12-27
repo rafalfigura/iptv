@@ -14,7 +14,7 @@ import pl.szybkatv.core.RowOrder
 
 /**
  * The release workflow reads the number of the database from the line below (.github/release/back.py): a change of it closes the way back to earlier versions.
- * The whole playlist lives in local SQLite. An import runs in one transaction, and thanks to WAL
+ * The whole playlist lives in local SQLite. A refresh writes its differences in one transaction, and thanks to WAL
  * the screen keeps reading the previous version of the playlist all the time.
  */
 class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
@@ -221,11 +221,35 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         return ids.toList().mapNotNull { id -> if (id !in gone) id else g.versions(id).firstOrNull { it !in asleep } }.toLongArray()
     }
 
-    /** Counts the groups again. First only title hashes, because on a big playlist full names would not fit in memory. */
-    fun regroup(db: SQLiteDatabase) {
+    private data class Member(val item: Long, val group: String, val rank: Int, val n: Long)
+
+    /** Counts the groups again, inside a transaction of the caller. */
+    fun regroup(db: SQLiteDatabase) = store(db, members(db))
+
+    /** The same with the slow part outside of a transaction, so that other writes do not wait for it. */
+    fun regroup() {
+        val at = synchronized(this) { groupsAt }
+        val all = members(readableDatabase)
+        val db = writableDatabase
+        db.beginTransactionNonExclusive()
+        // If the groups have changed in the meantime, for example because an account was deleted, the count starts anew.
+        try { store(db, if (synchronized(this) { at == groupsAt }) all else members(db)); db.setTransactionSuccessful() } finally { db.endTransaction(); regrouped() }
+    }
+
+    /** Writes only what is different. */
+    private fun store(db: SQLiteDatabase, all: List<Member>) {
+        val old = HashMap<Long, Member>()
+        db.rawQuery("SELECT item,grp,rank,n FROM version", null).use { while (it.moveToNext()) old[it.getLong(0)] = Member(it.getLong(0), it.getString(1), it.getInt(2), it.getLong(3)) }
+        db.compileStatement("INSERT OR REPLACE INTO version(item,grp,rank,n) VALUES(?,?,?,?)").use { ins ->
+            for (m in all) if (old.remove(m.item) != m) { ins.bindLong(1, m.item); ins.bindString(2, m.group); ins.bindLong(3, m.rank.toLong()); ins.bindLong(4, m.n); ins.executeInsert() }
+        }
+        for (item in old.keys) db.execSQL("DELETE FROM version WHERE item=$item")
+    }
+
+    /** Which items are versions of the same thing. First only title hashes, because on a big playlist full names would not fit in memory. */
+    private fun members(db: SQLiteDatabase): List<Member> {
         val from = android.os.SystemClock.elapsedRealtime()
-        db.execSQL("DELETE FROM version")
-        if (!join()) return
+        if (!join()) return emptyList()
         var n = 0
         // Hashes of titles as they look without the letter "ó", because some providers lose it.
         val lost = ArrayList<Long>()
@@ -243,7 +267,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         val mended = HashSet<Long>()
         for (i in lost.indices step 2) if (sorted.binarySearch(lost[i]) >= 0) { mended += lost[i]; mended += lost[i + 1] }
         val twice = (sorted.indices.filter { it > 0 && sorted[it] == sorted[it - 1] }.map { sorted[it] } + mended).distinct().sorted().toLongArray()
-        if (twice.isEmpty()) return
+        if (twice.isEmpty()) return emptyList()
         val same = ids.indices.filter { twice.binarySearch(hashes[it]) >= 0 }.map { ids[it] }
         val keys = HashMap<Long, String>()
         val all = same.chunked(500).flatMap { part ->
@@ -254,15 +278,13 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         }
         val chosen = db.rawQuery("SELECT grp,key FROM choice", null).map { it.getString(0) to it.getString(1) }.toMap()
         val group = Merge.keys(all)
-        db.compileStatement("INSERT INTO version(item,grp,rank,n) VALUES(?,?,?,?)").use { ins ->
-            for ((name, versions) in all.groupBy { group.getValue(it.id) }) {
-                if (versions.size < 2) continue
-                Merge.order(versions, versions.firstOrNull { keys[it.id] == chosen[name] }?.id ?: -1).forEachIndexed { rank, e ->
-                    ins.bindLong(1, e.id); ins.bindString(2, name); ins.bindLong(3, rank.toLong()); ins.bindLong(4, versions[0].id); ins.executeInsert()
-                }
-            }
+        val out = ArrayList<Member>()
+        for ((name, versions) in all.groupBy { group.getValue(it.id) }) {
+            if (versions.size < 2) continue
+            Merge.order(versions, versions.firstOrNull { keys[it.id] == chosen[name] }?.id ?: -1).forEachIndexed { rank, e -> out += Member(e.id, name, rank, versions[0].id) }
         }
         android.util.Log.i("SzybkaTV", "Wersje: ${same.size} pozycji się powtarza na ${ids.size}, ${android.os.SystemClock.elapsedRealtime() - from} ms")
+        return out
     }
 
     /** A manually chosen version becomes the one shown, also after playlists are refreshed. */

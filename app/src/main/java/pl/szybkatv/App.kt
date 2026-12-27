@@ -312,17 +312,28 @@ class App : Application() {
     /** Interrupts the running refresh of playlists; the previous ones stay. */
     fun stopRefresh() { if (isImporting) stopping = true }
 
-    fun refresh(source: Source, manual: Boolean = true) {
+    /** What was refreshed last for each account: its data and when the refresh began. */
+    private val refreshed = java.util.concurrent.ConcurrentHashMap<Long, Pair<List<String>, Long>>()
+
+    /** [asked]: when somebody decided that a refresh was needed; one that began later has already done it. */
+    fun refresh(source: Source, manual: Boolean = true, asked: Long = SystemClock.elapsedRealtime()) {
         importing.incrementAndGet()
         imports.execute {
+            val began = SystemClock.elapsedRealtime()
+            val data = listOf(source.url, source.user, source.pass, source.userAgent)
+            if (refreshed[source.id]?.let { (what, at) -> what == data && at >= asked } == true) {
+                if (importing.decrementAndGet() == 0) { stopping = false; report("", finished = true); refreshGuide() }
+                return@execute
+            }
             val now = System.currentTimeMillis()
             val past = settings.attempts(source.id)
-            var ok = false
+            var ok = false; var changed = false
             val message = try {
                 if (stopping) throw Stopped()
                 if (playing) throw Halted()
-                Importer(this, db, { old, new -> Refresh.verdict(old, new, manual, past.held, past.heldAt, now) == Refresh.Verdict.TAKE }) { if (stopping) throw Stopped(); report(named(source, it)) }.run(source)
+                changed = Importer(this, db, { old, new -> Refresh.verdict(old, new, manual, past.held, past.heldAt, now) == Refresh.Verdict.TAKE }) { if (stopping) throw Stopped(); report(named(source, it)) }.run(source)
                 settings.setAttempts(source.id, null)
+                refreshed[source.id] = data to began
                 ok = true
                 ""
             } catch (e: Stopped) {
@@ -341,8 +352,9 @@ class App : Application() {
                 named(source, if (e is IOException) (e.message ?: "błąd połączenia") else if (e is OutOfMemoryError) "lista jest za duża dla pamięci urządzenia" else "nie udało się odczytać listy")
             } finally { if (importing.decrementAndGet() == 0) stopping = false }
             if (ok) guide.expire()
-            if (ok) try { db.shrunk(Home.query(settings).with(Query.ANY)).take(20).forEach { Log.w("SzybkaTV", "Mniej niż połowa: $it") } } catch (e: Exception) { }
-            report(message, finished = true, changed = ok)
+            if (changed) try { db.shrunk(Home.query(settings).with(Query.ANY)).take(20).forEach { Log.w("SzybkaTV", "Mniej niż połowa: $it") } } catch (e: Exception) { }
+            // Nothing new on the playlist: the screens have nothing to load again.
+            report(message, finished = true, changed = changed)
             if (importing.get() == 0) refreshGuide()
             ui(::checkHealth)
         }
@@ -385,10 +397,10 @@ class App : Application() {
     /** Refreshes whatever is due; [done] after everything. */
     fun refreshDue(done: (() -> Unit)?) = read {
         if (done == null && SystemClock.elapsedRealtime() - idleSince < IDLE) return@read
-        val now = System.currentTimeMillis()
+        val now = System.currentTimeMillis(); val asked = SystemClock.elapsedRealtime()
         val due = db.sources().filter { s -> !settings.paused(s.id) && (s.id in interrupted || settings.attempts(s.id).let { Refresh.due(s.updated, it.tried, it.fails, settings.listEvery, now) }) }
         ui {
-            if (!isImporting && !playing) { due.forEach { interrupted -= it.id; refresh(it, manual = false) }; if (due.isEmpty()) refreshGuide() }
+            if (!isImporting && !playing) { due.forEach { interrupted -= it.id; refresh(it, manual = false, asked = asked) }; if (due.isEmpty()) refreshGuide() }
             if (done != null) imports.execute { imports.execute(done) }
         }
     }

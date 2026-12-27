@@ -268,16 +268,23 @@ class SettingsActivity : Activity() {
 
     override fun onPause() { cover(); app.onLink = null; app.onUpdate = null; app.onStatus = null; super.onPause() }
 
-    private fun load() = app.read {
-        val f = options.read()
-        app.ui {
-            if (isFinishing) return@ui
-            // New views only when accounts have changed; otherwise new values are enough.
-            val same = options.facts.sources.map(::sign) == f.sources.map(::sign)
-            options.facts = f
-            if (section == 0 && !same) build() else update()
-            resolve()
-        }
+    /** The number of the last reading; the answer of an earlier one must not replace a newer one. */
+    @Volatile private var reading = 0
+
+    /** The accounts show up at once; counting items and pictures comes later and does not wait together with the rows of the home screen. */
+    private fun load() {
+        val n = ++reading
+        app.soon { val f = options.quick(); app.ui { if (n == reading) take(f) } }
+        app.read { if (n == reading) { val f = options.read(); app.ui { if (n == reading) take(f) } } }
+    }
+
+    private fun take(f: Options.Facts) {
+        if (isFinishing) return
+        // New views only when accounts have changed; otherwise new values are enough.
+        val same = options.loaded != null && options.facts.sources.map(::sign) == f.sources.map(::sign)
+        options.facts = f
+        if (section == 0 && !same) build() else update()
+        resolve()
     }
 
     private fun sign(s: Source) = listOf(s.id, s.name, s.url, s.user, s.pass, s.updated)

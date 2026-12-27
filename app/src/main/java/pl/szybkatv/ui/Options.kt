@@ -33,11 +33,18 @@ class Options(private val app: App) {
         val stations: Int = 0, val until: Long = 0, val used: Long = -1, val hidden: Int = 0, val regions: List<Pair<String, Int>> = emptyList(),
     )
 
-    @Volatile var facts = Facts()
+    /** Null until the first reading: "not known yet" is something else than "there are no accounts". */
+    @Volatile var loaded: Facts? = null
+    var facts: Facts
+        get() = loaded ?: Facts()
+        set(v) { loaded = v }
     /** IP addresses of the servers, checked once per opening of the screen and always through the tunnel. */
     private val addresses = java.util.concurrent.ConcurrentHashMap<Long, String>()
 
-    /** Reads the database, so off the main thread. */
+    /** The accounts alone, which takes a moment; the rest stays as it was. Reads the database, so off the main thread. */
+    fun quick(): Facts = facts.run { Facts(app.db.sources(), counts, categories, stations, until, used, hidden, regions) }
+
+    /** Everything, with counting items and pictures on the disk, which may take many seconds. Off the main thread. */
     fun read(): Facts {
         val all = app.db.sources()
         return Facts(all, all.associate { it.id to app.db.counts(it.id) }, all.associate { it.id to app.db.categoryCount(it.id) },
@@ -64,7 +71,7 @@ class Options(private val app: App) {
 
     private fun account(): List<Option> = buildList {
         val many = facts.sources.size > 1
-        if (facts.sources.isEmpty()) add(note("Nie ma jeszcze żadnego konta."))
+        if (facts.sources.isEmpty()) add(note(if (loaded == null) "Wczytuję konta…" else "Nie ma jeszcze żadnego konta."))
         for (s in facts.sources) {
             add(head(if (s.xtream) "Konto" else "Lista"))
             if (many) add(info("Nazwa") { s.name })
@@ -278,7 +285,7 @@ class Options(private val app: App) {
     }
 
     private fun delete(s: Source) = app.write {
-        app.db.deleteSource(s.id); app.settings.forgetSource(s.id); s.localFile(app)?.delete()
+        app.db.deleteSource(s.id); app.settings.forgetSource(s.id); s.localFile(app)?.delete(); pl.szybkatv.data.Importer.notes(app, s.id).delete()
         app.ui { app.accounts.remove(s.id); app.changed(); app.checkHealth(); app.onStatus?.invoke("", true) }
     }
 
