@@ -15,6 +15,7 @@ import java.io.InterruptedIOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -81,7 +82,9 @@ class Meter {
         pending.incrementAndGet()
         try { return block() } catch (e: IOException) {
             // Seeking and closing interrupt a load on purpose; only a timeout is a failure of this kind.
-            val meant = closed() || call.isCanceled() || e is InterruptedIOException && e !is SocketTimeoutException || e is Vpn.Blocked
+            val meant = closed() || call.isCanceled() || e is InterruptedIOException && e !is SocketTimeoutException || e is Vpn.Blocked ||
+                // Only our own side can say this; the other end causes "reset" or "end of stream".
+                e is SocketException && e.message.orEmpty().let { it.equals("Socket closed", true) || it.equals("Socket is closed", true) }
             if (!meant) failed?.invoke(e)
             throw e
         } finally { pending.decrementAndGet() }

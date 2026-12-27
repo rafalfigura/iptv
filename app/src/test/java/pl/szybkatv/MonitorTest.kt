@@ -57,7 +57,7 @@ class MonitorTest {
         fun blame(vararg p: Pulse, speed: Double? = null) = Judge.of(null, p.toList(), speed).blame
         assertEquals(Blame.SERVER, blame(Pulse(80))); assertEquals(Blame.INTERNET, blame(Pulse(80), Pulse(-1))); assertEquals(Blame.VPN, blame(Pulse(-1, vpn = false)))
         assertEquals(Blame.UNKNOWN, blame()); assertEquals(Blame.INTERNET, blame(Pulse(4_000), speed = 1.0)); assertEquals(Blame.SERVER, blame(Pulse(80), speed = 1.0))
-        assertTrue("siecią domową" in Judge.of(null, listOf(Pulse(-1, home = Home.NONE))).why)
+        assertTrue("siecią domową" in Judge.of(null, listOf(Pulse(-1, home = HomeLink.NONE))).why)
         assertEquals("serwer 2, internet 1", Blame.count(listOf(Blame.INTERNET, Blame.SERVER, Blame.SERVER)))
         assertEquals(listOf("4 s", "1 min", "1 min 20 s", "2 godz. 5 min"), listOf(4_000L, 60_000L, 80_000L, 7_500_000L).map(Judge::time))
     }

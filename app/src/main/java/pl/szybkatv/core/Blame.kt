@@ -13,10 +13,10 @@ enum class Blame(val label: String) {
 }
 
 /** The state of the ordinary network under the VPN, according to Android. */
-enum class Home { OK, NO_INTERNET, NONE, UNKNOWN }
+enum class HomeLink { OK, NO_INTERNET, NONE, UNKNOWN }
 
 /** One question to a well-known server other than the account's; [ms] is how long the answer took, -1 without an answer. */
-class Pulse(val ms: Long, val vpn: Boolean = true, val home: Home = Home.UNKNOWN)
+class Pulse(val ms: Long, val vpn: Boolean = true, val home: HomeLink = HomeLink.UNKNOWN)
 
 class Verdict(val blame: Blame, val why: String)
 
@@ -35,8 +35,8 @@ object Judge {
         if (pulses.any { !it.vpn }) return Verdict(Blame.VPN, "Surfshark był wtedy rozłączony.")
         val lost = pulses.filter { it.ms < 0 }
         if (lost.isNotEmpty()) return Verdict(Blame.INTERNET, when {
-            lost.any { it.home == Home.NONE } -> "Telewizor stracił połączenie z siecią domową."
-            lost.any { it.home == Home.NO_INTERNET } -> "Sieć domowa działała, ale nie miała internetu."
+            lost.any { it.home == HomeLink.NONE } -> "Telewizor stracił połączenie z siecią domową."
+            lost.any { it.home == HomeLink.NO_INTERNET } -> "Sieć domowa działała, ale nie miała internetu."
             else -> "Nie odpowiadał też internet, nie tylko serwer IPTV. To łącze domowe albo Surfshark."
         })
         val ms = pulses.map { it.ms }.sorted()[pulses.size / 2]

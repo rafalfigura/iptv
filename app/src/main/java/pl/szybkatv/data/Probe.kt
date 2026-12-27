@@ -6,7 +6,7 @@ import android.net.NetworkCapabilities
 import okhttp3.ConnectionPool
 import okhttp3.Request
 import pl.szybkatv.App
-import pl.szybkatv.core.Home
+import pl.szybkatv.core.HomeLink
 import pl.szybkatv.core.Pulse
 import pl.szybkatv.core.Secured
 import java.util.concurrent.Executors
@@ -47,12 +47,12 @@ class Probe(private val app: App) {
     }
 
     @Suppress("DEPRECATION")
-    fun home(): Home = try {
+    fun home(): HomeLink = try {
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val all = cm.allNetworks.mapNotNull(cm::getNetworkCapabilities)
             .filter { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
-        if (all.isEmpty()) Home.NONE else if (all.any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }) Home.OK else Home.NO_INTERNET
-    } catch (e: RuntimeException) { Home.UNKNOWN }
+        if (all.isEmpty()) HomeLink.NONE else if (all.any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }) HomeLink.OK else HomeLink.NO_INTERNET
+    } catch (e: RuntimeException) { HomeLink.UNKNOWN }
 
     private companion object { val PLACES = listOf(Secured.URL, "https://api.themoviedb.org/3") }
 }

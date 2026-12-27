@@ -1,7 +1,7 @@
 package pl.szybkatv.data
 
 import pl.szybkatv.App
-import pl.szybkatv.core.Home
+import pl.szybkatv.core.HomeLink
 import pl.szybkatv.core.Judge
 import java.io.IOException
 
@@ -11,9 +11,9 @@ object Checkup {
     fun run(app: App, sources: List<Source>): String {
         val out = ArrayList<String>()
         val home = app.probe.home()
-        out += "Sieć domowa: " + when (home) { Home.OK -> "działa"; Home.NO_INTERNET -> "połączona, ale bez internetu"; Home.NONE -> "brak połączenia"; Home.UNKNOWN -> "nie wiadomo" }
+        out += "Sieć domowa: " + when (home) { HomeLink.OK -> "działa"; HomeLink.NO_INTERNET -> "połączona, ale bez internetu"; HomeLink.NONE -> "brak połączenia"; HomeLink.UNKNOWN -> "nie wiadomo" }
         out += "Surfshark: " + if (app.vpn.connected) "połączony" else "niepołączony"
-        if (!app.vpn.connected) return (listOf(if (home == Home.NONE || home == Home.NO_INTERNET) "Problem jest w domowym internecie." else "Aplikacja czeka na Surfsharka. Bez niego z niczym się nie łączy.") + out).joinToString("\n\n")
+        if (!app.vpn.connected) return (listOf(if (home == HomeLink.NONE || home == HomeLink.NO_INTERNET) "Problem jest w domowym internecie." else "Aplikacja czeka na Surfsharka. Bez niego z niczym się nie łączy.") + out).joinToString("\n\n")
         val pulses = (1..3).map { app.probe.now() }
         val lost = pulses.count { it.ms < 0 }
         val slow = lost == 0 && pulses.map { it.ms }.sorted()[1] > Judge.SLOW
