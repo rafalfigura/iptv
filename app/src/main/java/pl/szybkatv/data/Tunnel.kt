@@ -6,8 +6,9 @@ import okhttp3.ConnectionSpec
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.OkHttpClient
-import pl.szybkatv.R
 import pl.szybkatv.core.DnsPacket
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.DatagramPacket
@@ -25,7 +26,6 @@ import java.net.UnknownHostException
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.SocketFactory
-import pl.szybkatv.tr
 
 /**
  * The app's only way to the network: sockets bound to the tunnel and its own DNS questions through the same kind of sockets.

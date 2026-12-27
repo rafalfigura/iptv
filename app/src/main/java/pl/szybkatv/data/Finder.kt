@@ -1,10 +1,10 @@
 package pl.szybkatv.data
 
-import pl.szybkatv.R
 import pl.szybkatv.core.Dictionary
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.People
 import pl.szybkatv.core.Search
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** A search result; [why] says why it matches when the name does not show it. */

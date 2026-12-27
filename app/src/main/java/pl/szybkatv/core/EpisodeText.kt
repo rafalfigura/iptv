@@ -1,10 +1,10 @@
 package pl.szybkatv.core
 
-import java.text.SimpleDateFormat
-import java.util.GregorianCalendar
 import pl.szybkatv.R
 import pl.szybkatv.Texts
 import pl.szybkatv.tr
+import java.text.SimpleDateFormat
+import java.util.GregorianCalendar
 
 /** The line under the title of an episode: when it was first shown and how long it is. Whatever is unknown is left out. */
 object EpisodeText {

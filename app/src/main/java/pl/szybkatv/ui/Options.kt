@@ -1,13 +1,13 @@
 package pl.szybkatv.ui
 
 import pl.szybkatv.App
-import pl.szybkatv.R
-import pl.szybkatv.Texts
 import pl.szybkatv.data.Health
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Tmdb
 import pl.szybkatv.data.Updater
 import pl.szybkatv.data.Vpn
+import pl.szybkatv.R
+import pl.szybkatv.Texts
 import pl.szybkatv.tr
 import pl.szybkatv.trn
 

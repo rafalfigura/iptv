@@ -15,12 +15,12 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import pl.szybkatv.R
-import pl.szybkatv.core.TypeKey
 import pl.szybkatv.core.Kind
+import pl.szybkatv.core.TypeKey
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Query
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Home screen: the top bar, and below it rows or search results. */

@@ -11,14 +11,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import pl.szybkatv.R
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.People
 import pl.szybkatv.core.Seek
-import pl.szybkatv.data.Hit
 import pl.szybkatv.data.Cast
+import pl.szybkatv.data.Hit
 import pl.szybkatv.data.Info
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Person
@@ -26,6 +25,7 @@ import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Query
 import pl.szybkatv.data.Title
 import pl.szybkatv.data.Vpn
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Results on the left, a preview of the selected one on the right. */

@@ -7,13 +7,13 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Seek
 import pl.szybkatv.data.Details
 import pl.szybkatv.data.Episode
 import pl.szybkatv.data.Info
 import pl.szybkatv.data.Item
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Film: description and playback. Series: seasons and episodes. */

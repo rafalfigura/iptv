@@ -9,12 +9,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.TextView
-import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Judge
 import pl.szybkatv.core.Traffic
 import pl.szybkatv.data.Errors
 import pl.szybkatv.data.Monitor
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** The last half an hour with the server: response times above, download speed below, on the same axis of time. Breaks go across both. */

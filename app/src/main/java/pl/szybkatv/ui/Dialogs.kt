@@ -3,9 +3,9 @@ package pl.szybkatv.ui
 import android.view.KeyEvent
 import android.app.Activity
 import android.app.AlertDialog
-import pl.szybkatv.R
 import pl.szybkatv.core.Quality
 import pl.szybkatv.core.Regions
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** A menu opened by holding OK: releasing and repeats of the same press select nothing in it. */

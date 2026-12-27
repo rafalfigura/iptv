@@ -14,9 +14,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.data.Query
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 private const val HEIGHT = 40

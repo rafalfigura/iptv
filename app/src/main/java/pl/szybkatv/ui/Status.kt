@@ -3,8 +3,8 @@ package pl.szybkatv.ui
 import android.app.Activity
 import android.widget.Toast
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.data.Vpn
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Short descriptions of problems; an empty text means that everything works. */

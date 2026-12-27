@@ -7,8 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
-import pl.szybkatv.R
 import pl.szybkatv.core.Update
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** OK on "New version": the first time leads to the system permission, later installs at once. */

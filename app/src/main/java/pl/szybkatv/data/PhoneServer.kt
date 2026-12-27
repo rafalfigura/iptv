@@ -1,5 +1,7 @@
 package pl.szybkatv.data
 
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
@@ -16,8 +18,6 @@ import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
-import pl.szybkatv.R
-import pl.szybkatv.tr
 
 /** The TV's address in the home network and the length of its mask. */
 class HomeNet(val address: InetAddress, private val prefix: Int) {

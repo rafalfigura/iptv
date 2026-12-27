@@ -12,7 +12,6 @@ import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Nav
 import pl.szybkatv.data.Category
@@ -20,6 +19,7 @@ import pl.szybkatv.data.Home
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Query
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** One row of the Start screen. Category rows know only the number of items at first and load their content when they show up. */

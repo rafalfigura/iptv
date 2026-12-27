@@ -1,11 +1,11 @@
 package pl.szybkatv.data
 
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.HomeLink
 import pl.szybkatv.core.Judge
-import java.io.IOException
+import pl.szybkatv.R
 import pl.szybkatv.tr
+import java.io.IOException
 
 /** "Check now": from the TV outwards, step by step, ending with who is to blame. */
 object Checkup {

@@ -1,10 +1,8 @@
 package pl.szybkatv.ui
 
 import pl.szybkatv.App
-import pl.szybkatv.R
-import pl.szybkatv.Texts
-import pl.szybkatv.core.Tags
 import pl.szybkatv.core.Kind
+import pl.szybkatv.core.Tags
 import pl.szybkatv.data.Accounts
 import pl.szybkatv.data.Category
 import pl.szybkatv.data.Config
@@ -15,10 +13,12 @@ import pl.szybkatv.data.Query
 import pl.szybkatv.data.RowEdit
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Unsaved
-import java.util.concurrent.FutureTask
-import java.util.concurrent.TimeUnit
+import pl.szybkatv.R
+import pl.szybkatv.Texts
 import pl.szybkatv.tr
 import pl.szybkatv.trn
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * The page on the phone: the same sections and items as on the TV. Never sends back stored passwords, logins or addresses.

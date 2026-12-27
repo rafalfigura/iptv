@@ -11,12 +11,12 @@ import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.RowOrder
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Query
 import pl.szybkatv.data.RowEdit
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Arranging the home screen rows, separately for each type. Changes are saved on exit. */

@@ -11,11 +11,11 @@ import android.text.TextUtils
 import android.util.LruCache
 import android.view.KeyEvent
 import android.view.View
-import pl.szybkatv.R
 import pl.szybkatv.core.Timeline
 import pl.szybkatv.core.Timeline.Place
 import pl.szybkatv.core.Timeline.Slot
 import pl.szybkatv.data.Item
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /**

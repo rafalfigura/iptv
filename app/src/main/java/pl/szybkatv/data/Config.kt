@@ -4,12 +4,12 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.RowOrder
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.File
 import java.text.Normalizer
-import pl.szybkatv.tr
 
 /**
  * Settings that can be carried to another device in a file: what is shown and how, never whose account it is.

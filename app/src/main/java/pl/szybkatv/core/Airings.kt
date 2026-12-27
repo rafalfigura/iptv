@@ -1,10 +1,10 @@
 package pl.szybkatv.core
 
-import java.util.Calendar
-import java.util.TimeZone
 import pl.szybkatv.R
 import pl.szybkatv.Texts
 import pl.szybkatv.tr
+import java.util.Calendar
+import java.util.TimeZone
 
 /** One broadcast on one channel. [station] is the same for all quality versions of a channel, [item] is the channel to play. */
 class Showing(val start: Long, val stop: Long, val item: Long, val channel: String, val station: String, val logo: String = "", /** Number of the description. */ val body: Long = 0) {

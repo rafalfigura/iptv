@@ -5,7 +5,6 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.JsonReader
 import android.util.JsonToken
 import org.json.JSONObject
-import pl.szybkatv.R
 import pl.szybkatv.core.CategoryInfo
 import pl.szybkatv.core.Hash
 import pl.szybkatv.core.Kind
@@ -15,12 +14,13 @@ import pl.szybkatv.core.Names
 import pl.szybkatv.core.Place
 import pl.szybkatv.core.Search
 import pl.szybkatv.core.XtreamLogin
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
-import pl.szybkatv.tr
 
 /** Downloads the playlist to a file and then brings the database up to date in one go. */
 class Importer(

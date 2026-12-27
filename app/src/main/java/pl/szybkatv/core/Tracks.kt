@@ -1,9 +1,9 @@
 package pl.szybkatv.core
 
-import java.util.Locale
 import pl.szybkatv.R
 import pl.szybkatv.Texts
 import pl.szybkatv.tr
+import java.util.Locale
 
 /** An audio or subtitle track in a file. */
 class Track(lang: String?, val label: String = "", val default: Boolean = false, val forced: Boolean = false) {

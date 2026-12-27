@@ -20,8 +20,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import pl.szybkatv.App
-import pl.szybkatv.R
-import pl.szybkatv.Texts
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Kind
@@ -29,10 +27,12 @@ import pl.szybkatv.core.Quality
 import pl.szybkatv.core.Seek
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
+import pl.szybkatv.R
+import pl.szybkatv.Texts
+import pl.szybkatv.tr
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import pl.szybkatv.tr
 
 val KIND_LABEL get() = arrayOf("TV", tr(R.string.movie_mark), tr(R.string.series_mark))
 

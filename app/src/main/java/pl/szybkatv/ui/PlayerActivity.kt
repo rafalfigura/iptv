@@ -34,10 +34,9 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
-import pl.szybkatv.R
 import pl.szybkatv.core.Blame
-import pl.szybkatv.core.Quality
 import pl.szybkatv.core.Kind
+import pl.szybkatv.core.Quality
 import pl.szybkatv.core.Seek
 import pl.szybkatv.core.Stall
 import pl.szybkatv.core.Tracks
@@ -48,8 +47,9 @@ import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Vpn
-import java.io.IOException
+import pl.szybkatv.R
 import pl.szybkatv.tr
+import java.io.IOException
 
 /**
  * When the controls are hidden: OK shows them (a film stops then), in a film left/right seek,

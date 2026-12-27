@@ -2,10 +2,10 @@ package pl.szybkatv.ui
 
 import android.app.Activity
 import android.os.Bundle
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Query
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** A whole category in a grid. */

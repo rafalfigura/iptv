@@ -1,5 +1,7 @@
 package pl.szybkatv.core
 
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -9,8 +11,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
-import pl.szybkatv.R
-import pl.szybkatv.tr
 
 /** Where a film is downloaded from, over one connection at a time. Everything but [cut] is called from one thread. */
 interface Origin {

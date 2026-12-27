@@ -4,7 +4,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
-import pl.szybkatv.R
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Dictionary
@@ -13,12 +12,13 @@ import pl.szybkatv.core.Names
 import pl.szybkatv.core.Search
 import pl.szybkatv.core.Showing
 import pl.szybkatv.core.Xmltv
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
-import pl.szybkatv.tr
 
 class Programme(val title: String, val start: Long, val end: Long, val text: String = "") {
     /** What part has already passed. */

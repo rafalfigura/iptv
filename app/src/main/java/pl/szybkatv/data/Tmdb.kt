@@ -4,8 +4,6 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import pl.szybkatv.R
-import pl.szybkatv.Texts
 import pl.szybkatv.core.Coalescer
 import pl.szybkatv.core.DiskCache
 import pl.szybkatv.core.EpisodeMatch
@@ -13,10 +11,12 @@ import pl.szybkatv.core.EpisodeText
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Names
 import pl.szybkatv.core.Search
+import pl.szybkatv.R
+import pl.szybkatv.Texts
+import pl.szybkatv.tr
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
-import pl.szybkatv.tr
 
 /**
  * The Movie Database: covers, Polish descriptions, cast. Every answer and every picture goes to disk,

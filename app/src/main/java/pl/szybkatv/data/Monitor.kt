@@ -11,14 +11,14 @@ import androidx.media3.datasource.HttpDataSource
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Judge
 import pl.szybkatv.core.Pulse
 import pl.szybkatv.core.Traffic
 import pl.szybkatv.core.Verdict
-import java.io.IOException
+import pl.szybkatv.R
 import pl.szybkatv.tr
+import java.io.IOException
 
 /**
  * Watches the data of what is playing and remembers every break: how long, whether the picture stopped, and whose fault it was.

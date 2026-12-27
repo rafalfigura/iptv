@@ -5,14 +5,14 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import pl.szybkatv.R
-import pl.szybkatv.Texts
 import pl.szybkatv.core.Groups
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Merge
 import pl.szybkatv.core.Mix
 import pl.szybkatv.core.Names
 import pl.szybkatv.core.RowOrder
+import pl.szybkatv.R
+import pl.szybkatv.Texts
 import pl.szybkatv.tr
 
 /**

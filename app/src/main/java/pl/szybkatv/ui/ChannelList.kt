@@ -9,9 +9,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import pl.szybkatv.R
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /**

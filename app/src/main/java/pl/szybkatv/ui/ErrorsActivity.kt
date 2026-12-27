@@ -7,8 +7,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.TextView
-import pl.szybkatv.R
 import pl.szybkatv.data.Errors
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** What went wrong lately: a list with the newest at the top, OK shows technical details. */

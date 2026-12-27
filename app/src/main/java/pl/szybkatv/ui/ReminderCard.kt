@@ -23,12 +23,12 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Reminder
 import pl.szybkatv.core.Reminding
 import pl.szybkatv.data.Home
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /**

@@ -1,9 +1,9 @@
 package pl.szybkatv.data
 
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.Tags
 import pl.szybkatv.core.XtreamLogin
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Account data typed on the TV or on the phone; both places check it the same way. */

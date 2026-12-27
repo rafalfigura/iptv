@@ -10,8 +10,9 @@ import okhttp3.ResponseBody
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
-import pl.szybkatv.R
 import pl.szybkatv.core.Traffic
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.InetAddress
@@ -21,7 +22,6 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import pl.szybkatv.tr
 
 /** How long each step of the player's last connection took. Written by the loading threads. */
 class Steps : EventListener() {

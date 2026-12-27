@@ -1,9 +1,9 @@
 package pl.szybkatv.core
 
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import pl.szybkatv.R
 import pl.szybkatv.tr
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 /** A DNS question for an IPv4 address and reading the answer; without networking, so that a test can check it. */
 object DnsPacket {

@@ -1,10 +1,11 @@
 package pl.szybkatv.data
 
 import android.content.Context
-import pl.szybkatv.R
+import pl.szybkatv.core.Names
 import pl.szybkatv.core.XtreamLogin
-import java.io.File
+import pl.szybkatv.R
 import pl.szybkatv.tr
+import java.io.File
 
 class Source(
     val id: Long, val name: String, val xtream: Boolean, val url: String,

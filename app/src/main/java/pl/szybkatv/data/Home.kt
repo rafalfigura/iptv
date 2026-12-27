@@ -1,9 +1,9 @@
 package pl.szybkatv.data
 
-import pl.szybkatv.R
 import pl.szybkatv.core.Daily
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.RowOrder
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Content of the Start screen computed locally from the database; call off the main thread. */

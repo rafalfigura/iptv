@@ -3,12 +3,12 @@ package pl.szybkatv.data
 import android.content.Context
 import android.util.Log
 import org.json.JSONObject
-import java.io.IOException
-import java.text.DateFormat
-import java.util.Date
 import pl.szybkatv.R
 import pl.szybkatv.Texts
 import pl.szybkatv.tr
+import java.io.IOException
+import java.text.DateFormat
+import java.util.Date
 
 /** Answers the question "does IPTV work": checks the account and the server, always through the VPN. */
 class Health(val ok: Boolean, val text: String, /** Only some of the playlists work. */ val partial: Boolean = false,

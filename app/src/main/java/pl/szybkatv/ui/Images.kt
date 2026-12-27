@@ -13,15 +13,15 @@ import android.os.Looper
 import android.util.LruCache
 import android.view.View
 import android.widget.ImageView
-import pl.szybkatv.R
 import pl.szybkatv.core.Contrast
 import pl.szybkatv.core.ImageQueue
 import pl.szybkatv.data.Halted
 import pl.szybkatv.data.HttpError
 import pl.szybkatv.data.Tmdb
 import pl.szybkatv.data.Vpn
-import java.io.File
+import pl.szybkatv.R
 import pl.szybkatv.tr
+import java.io.File
 
 private val KNOWN = listOf("tmdb.org", "picons.top", "fastpic.org", "wikimedia.org", "fwcdn.pl", "gstatic.com", "epg.ovh", "media-amazon.com")
 private const val SHADE = 0xBF000000.toInt()

@@ -8,12 +8,12 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import pl.szybkatv.R
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.GridNav
 import pl.szybkatv.core.Kind
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Search results: the same tiles as on the home screen, in groups by type with a count in the header. */

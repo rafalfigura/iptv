@@ -6,13 +6,13 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Timeline
 import pl.szybkatv.data.Category
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Query
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** TV guide of all channels. */

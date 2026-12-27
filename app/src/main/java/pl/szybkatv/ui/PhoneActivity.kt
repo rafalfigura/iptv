@@ -15,9 +15,9 @@ import android.widget.TextView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
-import pl.szybkatv.R
 import pl.szybkatv.data.HomeNet
 import pl.szybkatv.data.PhoneServer
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Settings from the phone: a QR code, an address and six digits. The server lives only while this screen is on top. */

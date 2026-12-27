@@ -7,11 +7,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.TextView
-import pl.szybkatv.R
 import pl.szybkatv.data.Checkup
 import pl.szybkatv.data.Errors
 import pl.szybkatv.data.Halted
 import pl.szybkatv.data.Monitor
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** What was played lately, with every break and whose fault it was. OK shows the details. */

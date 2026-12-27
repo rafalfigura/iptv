@@ -5,15 +5,14 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.widget.Toast
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
-import pl.szybkatv.core.Showing
 import pl.szybkatv.core.DiskCache
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Reminder
 import pl.szybkatv.core.Reminding
 import pl.szybkatv.core.Seek
+import pl.szybkatv.core.Showing
 import pl.szybkatv.data.Account
 import pl.szybkatv.data.Details
 import pl.szybkatv.data.Episode
@@ -24,6 +23,7 @@ import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Vpn
 import pl.szybkatv.data.Xtream
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** The one place playback starts from. */

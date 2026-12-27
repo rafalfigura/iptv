@@ -11,14 +11,14 @@ import android.os.Build
 import android.os.SystemClock
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import pl.szybkatv.R
 import pl.szybkatv.core.Secured
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import pl.szybkatv.tr
 
 /**
  * Makes sure that the app connects to the network only through Surfshark.

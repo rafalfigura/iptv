@@ -4,13 +4,13 @@ import androidx.annotation.OptIn
 import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
-import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Verdict
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
-import pl.szybkatv.tr
 
 /** What an error says about the culprit by itself, without asking anyone. */
 @OptIn(UnstableApi::class)

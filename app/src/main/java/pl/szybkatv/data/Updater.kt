@@ -10,12 +10,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.Update
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import pl.szybkatv.tr
 
 /** New versions from GitHub releases, and the way back to earlier ones: checks and downloads through the tunnel, and installs only after the viewer's OK. */
 class Updater(private val app: App) {

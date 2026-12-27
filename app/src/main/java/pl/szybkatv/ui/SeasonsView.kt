@@ -8,11 +8,11 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Nav
 import pl.szybkatv.data.Episode
 import pl.szybkatv.data.Item
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Seasons one below another and episodes horizontally. Left from the first episode is the last one, as in the rows on the home screen. */

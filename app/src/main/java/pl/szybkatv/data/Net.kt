@@ -5,12 +5,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
-import pl.szybkatv.R
-import pl.szybkatv.tr
 
 /** The server answered but refused; [retryAfter] in seconds when it told us to wait. */
 class HttpError(val code: Int, val retryAfter: Long) : IOException(tr(R.string.server_code, code))

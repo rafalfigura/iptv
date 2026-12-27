@@ -11,12 +11,12 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.TextView
-import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Names
 import pl.szybkatv.data.Category
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Query
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** All categories: OK opens, a held OK hides or restores. */

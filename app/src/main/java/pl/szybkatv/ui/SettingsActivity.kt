@@ -15,17 +15,17 @@ import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
-import pl.szybkatv.R
-import pl.szybkatv.Texts
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Updater
+import pl.szybkatv.R
+import pl.szybkatv.Texts
+import pl.szybkatv.tr
+import pl.szybkatv.trn
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import pl.szybkatv.tr
-import pl.szybkatv.trn
 
 /** Settings: sections on the left, only the selected section on the right. Right enters, left and Back return to the sections. */
 class SettingsActivity : Activity() {

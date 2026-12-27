@@ -1,14 +1,14 @@
 package pl.szybkatv.ui
 
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Xtream
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import pl.szybkatv.tr
 
 /** "Now" and "next" for a channel; asks the server only about the channel under the cursor. */
 object Epg {

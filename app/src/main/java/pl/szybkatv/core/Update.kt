@@ -3,9 +3,9 @@ package pl.szybkatv.core
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.net.URI
 import pl.szybkatv.R
 import pl.szybkatv.tr
+import java.net.URI
 
 /** Rules for updates from public releases: where a file may come from and what may be installed. */
 object Update {

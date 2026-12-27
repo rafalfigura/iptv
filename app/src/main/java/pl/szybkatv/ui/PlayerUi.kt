@@ -13,9 +13,9 @@ import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
-import pl.szybkatv.R
 import pl.szybkatv.core.Seek
 import pl.szybkatv.data.Item
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** An item of the selection panel; without [act] it is a header. */

@@ -10,12 +10,12 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
-import pl.szybkatv.R
 import pl.szybkatv.core.Tags
 import pl.szybkatv.data.Accounts
 import pl.szybkatv.data.Draft
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Unsaved
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 /** Adding and editing an account. Data is saved only when the server accepts it. */

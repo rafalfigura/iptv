@@ -5,14 +5,14 @@ import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.InetAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
-import pl.szybkatv.R
-import pl.szybkatv.tr
 
 /** How many connections the account has and how many of them are in use. */
 class Account(val active: Int, val max: Int, val status: String = "", /** Expiry in ms; 0 = no date. */ val until: Long = 0) {

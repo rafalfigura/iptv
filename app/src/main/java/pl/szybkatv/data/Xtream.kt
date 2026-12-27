@@ -3,9 +3,9 @@ package pl.szybkatv.data
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import pl.szybkatv.R
 import pl.szybkatv.core.EpisodeText
 import pl.szybkatv.core.Names
+import pl.szybkatv.R
 import pl.szybkatv.tr
 
 class Details(val plot: String, val info: String, val episodes: List<Episode>, val cast: List<Person> = emptyList())

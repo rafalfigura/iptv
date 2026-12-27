@@ -7,10 +7,11 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
 import org.json.JSONException
 import pl.szybkatv.App
-import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Scrub
 import pl.szybkatv.core.Verdict
+import pl.szybkatv.R
+import pl.szybkatv.tr
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -18,7 +19,6 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
-import pl.szybkatv.tr
 
 /**
  * What went wrong lately, for technically minded viewers. It has its own small database and its own thread, so it never delays anything.
