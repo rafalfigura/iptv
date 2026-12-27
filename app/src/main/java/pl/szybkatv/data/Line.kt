@@ -69,12 +69,19 @@ class Line(private val client: () -> OkHttpClient) {
             own!!.newCall(request)
         }
 
+        /** Breaks the present connections; the next one may be opened. */
+        fun cut() = synchronized(lock) { breakAll() }
+
+        private fun breakAll() {
+            for (s in sockets) try { s.close() } catch (_: IOException) {}
+            sockets.clear()
+        }
+
         /** Breaks sockets at once, also while connecting; may be called from the main thread. */
         fun close() = synchronized(lock) {
             if (closed) return@synchronized
             closed = true
-            for (s in sockets) try { s.close() } catch (_: IOException) {}
-            sockets.clear()
+            breakAll()
             if (host != null && used) closedAt = System.nanoTime()
             if (current === this) { current = null; Net.reserved = null }
         }

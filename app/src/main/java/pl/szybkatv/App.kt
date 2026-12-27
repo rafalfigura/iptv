@@ -135,6 +135,7 @@ class App : Application() {
         wikidata = Wikidata(DiskCache(File(cacheDir, "wikidata"), { 20_000_000L }))
         episodes = DiskCache(File(cacheDir, "episodes"), { 50_000_000L })
         images = Images(this, tmdb)
+        network.execute { pl.szybkatv.core.Ahead.sweep(File(cacheDir, pl.szybkatv.ui.Feed.DIR)) }
         retag()
         updater.start()
         RefreshJob.schedule(this)
