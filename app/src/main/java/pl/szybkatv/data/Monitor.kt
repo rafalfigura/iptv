@@ -115,7 +115,7 @@ class Monitor(private val app: App) {
     private fun ask(s: Session, b: Break, done: () -> Unit = {}) = app.probe.ask { p -> b.pulses += p; done(); if (b in s.breaks) save(s) }
 
     /** A connection failed. It may be repeated without the viewer noticing anything. */
-    private fun hidden(e: IOException) { if (session == null) return; known = e; note(e) {} }
+    private fun hidden(e: IOException) { if (session == null) return; note(e) {}; known = e }
 
     /** Playback stopped with an error. [done] gets the verdict, sometimes only after a few seconds. */
     fun failed(e: Throwable, done: (Verdict) -> Unit) = note(e, done)
@@ -124,7 +124,7 @@ class Monitor(private val app: App) {
         val s = session
         val b = if (s == null) Break(now(), System.currentTimeMillis(), true) else open ?: start(s, 0)
         val last = known
-        if (e === last || last == null || last !in b.errors || !same(e, last)) b.errors += e
+        if (last == null || last !in b.errors || !same(e, last)) b.errors += e
         b.phases = meter.steps.text()
         val sure = Causes.certain(e)
         when {
