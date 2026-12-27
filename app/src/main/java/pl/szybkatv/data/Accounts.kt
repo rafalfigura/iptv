@@ -1,8 +1,10 @@
 package pl.szybkatv.data
 
 import pl.szybkatv.App
+import pl.szybkatv.R
 import pl.szybkatv.core.Tags
 import pl.szybkatv.core.XtreamLogin
+import pl.szybkatv.tr
 
 /** Account data typed on the TV or on the phone; both places check it the same way. */
 class Draft(name: String, url: String, user: String, pass: String, agent: String, tag: String = "") {
@@ -10,8 +12,8 @@ class Draft(name: String, url: String, user: String, pass: String, agent: String
 
     /** What is missing; empty when it can be checked on the server. */
     fun missing() = when {
-        url.isEmpty() -> "Podaj adres listy lub serwera."
-        user.isEmpty() != pass.isEmpty() -> "Podaj i login, i hasło."
+        url.isEmpty() -> tr(R.string.account_need_url)
+        user.isEmpty() != pass.isEmpty() -> tr(R.string.account_need_both)
         else -> ""
     }
 }
@@ -26,7 +28,7 @@ object Accounts {
      */
     fun save(app: App, was: Source?, d: Draft, told: (String) -> Unit) {
         val key = was?.id ?: 0L
-        fun refuse(why: String) { app.unsaved[key] = Unsaved(d, why); told("Konto nie zostało zapisane. $why") }
+        fun refuse(why: String) { app.unsaved[key] = Unsaved(d, why); told(tr(R.string.account_not_saved, why)) }
         d.missing().let { if (it.isNotEmpty()) return refuse(it) }
         // Changing only the name needs no question to the server and no reloading.
         val same = was != null && was.url == d.url && was.user == d.user && was.pass == d.pass && was.userAgent == d.agent
@@ -39,7 +41,7 @@ object Accounts {
         val xtream = if (same) was!!.xtream else x != null
         app.errors.hide(d.url, d.user, d.pass, user, pass)
         app.write {
-            app.db.sources().firstOrNull { it.id != was?.id && it.url == url && it.user == user }?.let { twin -> return@write app.ui { refuse("Takie konto już jest: ${twin.name}.") } }
+            app.db.sources().firstOrNull { it.id != was?.id && it.url == url && it.user == user }?.let { twin -> return@write app.ui { refuse(tr(R.string.account_exists, twin.name)) } }
             val id = if (was == null) app.db.addSource(d.name.ifEmpty { app.db.freeName() }, xtream, url, user, pass, d.agent)
             else { app.db.updateSource(was.id, d.name.ifEmpty { was.name }, xtream, url, user, pass, d.agent); was.id }
             app.settings.setTag(id, d.tag)

@@ -1,8 +1,14 @@
 package pl.szybkatv.core
 
+import pl.szybkatv.R
+import pl.szybkatv.Texts
+import pl.szybkatv.tr
+
 /** Whose fault a break in playback was. */
-enum class Blame(val label: String) {
-    SERVER("serwer"), INTERNET("internet"), VPN("Surfshark"), ACCOUNT("konto"), DEVICE("telewizor"), UNKNOWN("nie wiadomo");
+enum class Blame(private val text: Int) {
+    SERVER(R.string.blame_server), INTERNET(R.string.blame_internet), VPN(R.string.surfshark), ACCOUNT(R.string.blame_account), DEVICE(R.string.blame_device), UNKNOWN(R.string.blame_unknown);
+
+    val label get() = tr(text)
 
     companion object {
         fun of(name: String?) = entries.firstOrNull { it.name == name } ?: UNKNOWN
@@ -31,21 +37,21 @@ object Judge {
      */
     fun of(certain: Verdict?, pulses: List<Pulse>, speed: Double? = null): Verdict {
         if (certain != null) return certain
-        if (pulses.isEmpty()) return Verdict(Blame.UNKNOWN, "Przerwa skończyła się, zanim udało się sprawdzić internet.")
-        if (pulses.any { !it.vpn }) return Verdict(Blame.VPN, "Surfshark był wtedy rozłączony.")
+        if (pulses.isEmpty()) return Verdict(Blame.UNKNOWN, tr(R.string.judge_too_short))
+        if (pulses.any { !it.vpn }) return Verdict(Blame.VPN, tr(R.string.judge_vpn))
         val lost = pulses.filter { it.ms < 0 }
         if (lost.isNotEmpty()) return Verdict(Blame.INTERNET, when {
-            lost.any { it.home == HomeLink.NONE } -> "Telewizor stracił połączenie z siecią domową."
-            lost.any { it.home == HomeLink.NO_INTERNET } -> "Sieć domowa działała, ale nie miała internetu."
-            else -> "Nie odpowiadał też internet, nie tylko serwer IPTV. To łącze domowe albo Surfshark."
+            lost.any { it.home == HomeLink.NONE } -> tr(R.string.judge_no_home)
+            lost.any { it.home == HomeLink.NO_INTERNET } -> tr(R.string.judge_home_no_internet)
+            else -> tr(R.string.judge_internet)
         })
         val ms = pulses.map { it.ms }.sorted()[pulses.size / 2]
-        if (ms > SLOW) return Verdict(Blame.INTERNET, "Internet odpowiadał bardzo wolno (po $ms ms), nie tylko serwer IPTV.")
-        return Verdict(Blame.SERVER, if (speed != null) "Dane płynęły za wolno (${number(speed)} Mb/s), a internet odpowiadał szybko (po $ms ms). To raczej serwer, ale pewności nie ma."
-            else "Serwer IPTV milczał, a internet w tym czasie działał (odpowiedź po $ms ms).")
+        if (ms > SLOW) return Verdict(Blame.INTERNET, tr(R.string.judge_slow_internet, ms))
+        return Verdict(Blame.SERVER, if (speed != null) tr(R.string.judge_slow_server, number(speed), ms)
+            else tr(R.string.judge_silent_server, ms))
     }
 
-    fun number(x: Double) = String.format(java.util.Locale("pl"), "%.1f", x)
+    fun number(x: Double) = String.format(Texts.locale, "%.1f", x)
 
     /** "4 s", "1 min 20 s", "2 godz. 5 min". */
     fun time(ms: Long): String {
@@ -53,7 +59,7 @@ object Judge {
         return when {
             s < 60 -> "$s s"
             s < 3600 -> "${s / 60} min" + if (s % 60 > 0) " ${s % 60} s" else ""
-            else -> "${s / 3600} godz." + if (s / 60 % 60 > 0) " ${s / 60 % 60} min" else ""
+            else -> tr(R.string.hours, s / 3600) + if (s / 60 % 60 > 0) " ${s / 60 % 60} min" else ""
         }
     }
 }

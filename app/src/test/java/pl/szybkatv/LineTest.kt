@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
 
 /** A real ExoPlayer and a fake server that counts connections open at the same moment. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class LineTest {
     private val here = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
     private val open = CopyOnWriteArrayList<Socket>()

@@ -24,7 +24,7 @@ import java.io.File
 
 /** Removing the last item from the history: the row disappears and the selection stays on the rows. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 class EmptyHistoryTest {
     @Test fun lastEntryTakesTheRowAway() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()

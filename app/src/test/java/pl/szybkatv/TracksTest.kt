@@ -2,9 +2,14 @@ package pl.szybkatv
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import pl.szybkatv.core.Track
 import pl.szybkatv.core.Tracks
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Words::class)
 class TracksTest {
     private fun all(vararg l: String) = l.map { Track(it) }
 
@@ -47,6 +52,8 @@ class TracksTest {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Words::class)
 class SeekTextTest {
     @Test fun minutes() = assertEquals(listOf("Została 1 min", "Zostały 2 min", "Zostało 5 min", "Zostało 12 min", "Zostały 22 min"),
         listOf(1, 2, 5, 12, 22).map { pl.szybkatv.core.Seek.left(it * 60_000L) })

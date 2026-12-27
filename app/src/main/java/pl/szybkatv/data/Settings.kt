@@ -11,6 +11,14 @@ class Settings(context: Context) {
     var regions: Set<String>
         get() = p.getStringSet("languages", emptySet())!!.toSet()
         set(v) = p.edit().putStringSet("languages", v).apply()
+    /** The language of the app: a code from [pl.szybkatv.Texts.LANGUAGES]; empty = that of the system. */
+    var language: String
+        get() = p.getString("language", "")!!.takeIf { it in pl.szybkatv.Texts.LANGUAGES }.orEmpty()
+        set(v) = p.edit().putString("language", v).apply()
+    /** The language in which descriptions from TMDB were last asked for; before there was a choice, always Polish. */
+    var described: String
+        get() = p.getString("described", "pl")!!
+        set(v) = p.edit().putString("described", v).apply()
     var minQuality: Int
         get() = p.getInt("quality", 0)
         set(v) = p.edit().putInt("quality", v).apply()

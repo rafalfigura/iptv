@@ -1,6 +1,6 @@
 # Szybka TV
 
-A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and Series. The interface is in Polish.
+A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and Series. The interface is in Polish and English.
 
 - Works with playlists and with provider accounts; the kind is recognised automatically.
 - Language, quality and year are read from the names, so one language choice narrows the whole list down.

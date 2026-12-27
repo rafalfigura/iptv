@@ -122,6 +122,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        settings = Settings(this)
+        Texts.start(this, settings.language)
         errors.watch()
         vpn = Vpn(this) { ui(::linkChanged) }
         Tunnel.forbidOthers()
@@ -131,7 +133,6 @@ class App : Application() {
         registerActivityLifecycleCallbacks(screens)
         restore()
         db = Db(this)
-        settings = Settings(this)
         errors.start()
         guide = Guide(this, db, settings)
         db.join = { settings.join }
@@ -145,19 +146,42 @@ class App : Application() {
         images = Images(this, tmdb)
         network.execute { pl.szybkatv.core.Ahead.sweep(File(cacheDir, pl.szybkatv.ui.Feed.DIR)) }
         retag()
+        describe()
         updater.start()
         RefreshJob.schedule(this)
         reminders.schedule()
     }
+
+    override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); speak() }
+
+    /** Takes over the language from Settings or from the system. Screens already open are built again when they come back. */
+    fun speak() {
+        if (!Texts.start(this, settings.language)) return
+        updater.spoken(); describe(); changed(); checkHealth()
+    }
+
+    /** Descriptions stored in another language are asked for again. */
+    private fun describe() {
+        val now = Texts.locale.language
+        if (settings.described == now) return
+        settings.described = now
+        if (tmdb.enabled) write { db.writableDatabase.execSQL("UPDATE meta SET at=0") }
+    }
+
+    /** The screen in front. */
+    var front: Activity? = null
+        private set
 
     /** Counts visible screens, so that Surfshark is checked only when somebody is watching. */
     private val screens = object : ActivityLifecycleCallbacks {
         private var shown = 0
         override fun onActivityStarted(a: Activity) { if (shown++ == 0) vpn.visible = true; images.wake() }
         override fun onActivityStopped(a: Activity) { if (--shown == 0) vpn.visible = false }
-        override fun onActivityCreated(a: Activity, state: Bundle?) = card.created(a)
-        override fun onActivityResumed(a: Activity) = card.resumed(a)
-        override fun onActivityPaused(a: Activity) = card.paused(a)
+        /** The language in which a screen was built. */
+        private val spoken = java.util.WeakHashMap<Activity, Int>()
+        override fun onActivityCreated(a: Activity, state: Bundle?) { spoken[a] = Texts.version; card.created(a) }
+        override fun onActivityResumed(a: Activity) { front = a; card.resumed(a); if (spoken[a] != Texts.version) a.recreate() }
+        override fun onActivityPaused(a: Activity) { if (front === a) front = null; card.paused(a) }
         override fun onActivitySaveInstanceState(a: Activity, state: Bundle) = Unit
         override fun onActivityDestroyed(a: Activity) = card.destroyed(a)
     }
@@ -172,7 +196,7 @@ class App : Application() {
     fun afterImports(block: () -> Unit) = imports.execute(guard(block))
 
     private fun guard(block: () -> Unit) = Runnable {
-        try { block() } catch (e: Exception) { Log.w("SzybkaTV", "Zadanie w tle: ${Errors.trace(e, null)}"); errors.add(Errors.Area.APP, "Nie udało się zadanie w tle", e) }
+        try { block() } catch (e: Exception) { Log.w("SzybkaTV", "Zadanie w tle: ${Errors.trace(e, null)}"); errors.add(Errors.Area.APP, tr(R.string.background_failed), e) }
     }
 
     private var link: Vpn.State? = null
@@ -182,11 +206,11 @@ class App : Application() {
         if (s != link) {
             link = s
             when (s) {
-                Vpn.State.DISCONNECTED -> "Surfshark się rozłączył"
-                Vpn.State.UNCONFIRMED -> "Nie udało się potwierdzić, że połączenie należy do Surfsharka"
-                Vpn.State.NOT_SURFSHARK -> "Połączenie VPN nie należy do Surfsharka"
-                Vpn.State.OTHER_VPN -> "Na urządzeniu jest też inna aplikacja VPN"
-                Vpn.State.NOT_INSTALLED -> "Nie ma aplikacji Surfshark"
+                Vpn.State.DISCONNECTED -> tr(R.string.vpn_dropped)
+                Vpn.State.UNCONFIRMED -> tr(R.string.vpn_not_confirmed)
+                Vpn.State.NOT_SURFSHARK -> tr(R.string.vpn_foreign)
+                Vpn.State.OTHER_VPN -> tr(R.string.vpn_second_app)
+                Vpn.State.NOT_INSTALLED -> tr(R.string.vpn_app_missing)
                 else -> null
             }?.let { errors.add(Errors.Area.VPN, it) }
         }
@@ -198,7 +222,7 @@ class App : Application() {
 
     fun checkHealth() {
         if (!vpn.connected) {
-            health = if (vpn.state == Vpn.State.CHECKING) null else Health(false, "Czeka na Surfsharka")
+            health = if (vpn.state == Vpn.State.CHECKING) null else Health(false, tr(R.string.waiting_for_vpn))
             judge(null)
             onLink?.invoke()
             return
@@ -214,7 +238,7 @@ class App : Application() {
             queued.set(false)
             val active = db.sources().filter { !settings.paused(it.id) }
             val h = try { Health.check(this, active) { id, a -> accounts[id] = a; settings.setConnections(id, a.max) } } catch (e: Halted) { ui { healthWaits = true }; return@guard }
-            ui { health = if (vpn.connected) h else Health(false, "Czeka na Surfsharka"); judge(if (vpn.connected && active.isNotEmpty()) h else null); onLink?.invoke() }
+            ui { health = if (vpn.connected) h else Health(false, tr(R.string.waiting_for_vpn)); judge(if (vpn.connected && active.isNotEmpty()) h else null); onLink?.invoke() }
         })
     }
 
@@ -340,17 +364,17 @@ class App : Application() {
             } catch (e: Stopped) {
                 // The viewer does not want it now, so it does not come back by itself for a few hours.
                 settings.setAttempts(source.id, Settings.Attempts(maxOf(3, past.fails), now, past.held, past.heldAt))
-                named(source, "odświeżanie przerwane")
-            } catch (e: Halted) { interrupted += source.id; "" } catch (e: Vpn.Blocked) { interrupted += source.id; if (manual) named(source, "czeka na Surfsharka") else "" }
+                named(source, tr(R.string.refresh_stopped))
+            } catch (e: Halted) { interrupted += source.id; "" } catch (e: Vpn.Blocked) { interrupted += source.id; if (manual) named(source, tr(R.string.waiting_for_vpn_low)) else "" }
             // Running out of memory on a huge playlist is a failed attempt too, not the end of all refreshing.
             catch (e: Throwable) {
                 Log.w("SzybkaTV", "Import: ${e.javaClass.simpleName}")
-                errors.add(Errors.Area.LIST, "Nie udało się odświeżyć listy", e, source.name, ms = System.currentTimeMillis() - now, attempt = past.fails + 1)
+                errors.add(Errors.Area.LIST, tr(R.string.list_refresh_failed), e, source.name, ms = System.currentTimeMillis() - now, attempt = past.fails + 1)
                 val held = e as? Importer.Suspicious
                 // A suspicious playlist waits an hour for confirmation, not a quarter.
                 val fails = if (held != null) maxOf(2, past.fails + 1) else past.fails + 1
                 settings.setAttempts(source.id, Settings.Attempts(fails, now, held?.count ?: past.held, if (held != null) now else past.heldAt))
-                named(source, if (e is IOException) (e.message ?: "błąd połączenia") else if (e is OutOfMemoryError) "lista jest za duża dla pamięci urządzenia" else "nie udało się odczytać listy")
+                named(source, if (e is IOException) (e.message ?: tr(R.string.connection_error)) else if (e is OutOfMemoryError) tr(R.string.list_too_big) else tr(R.string.list_unreadable))
             } finally { if (importing.decrementAndGet() == 0) stopping = false }
             if (ok) guide.expire()
             if (changed) try { db.shrunk(Home.query(settings).with(Query.ANY)).take(20).forEach { Log.w("SzybkaTV", "Mniej niż połowa: $it") } } catch (e: Exception) { }
@@ -385,7 +409,7 @@ class App : Application() {
     fun dropped() { changed(); onDropped?.invoke() }
 
     private val launcher by lazy { if (Launcher.supported(this)) Launcher(this) else null }
-    private val publish = Runnable { net { if (!playing) try { launcher?.update() } catch (e: Exception) { Log.w("SzybkaTV", "Rzędy launchera: ${e.javaClass.simpleName}"); errors.add(Errors.Area.APP, "Nie udało się odświeżyć rzędów na ekranie głównym telewizora", e) } } }
+    private val publish = Runnable { net { if (!playing) try { launcher?.update() } catch (e: Exception) { Log.w("SzybkaTV", "Rzędy launchera: ${e.javaClass.simpleName}"); errors.add(Errors.Area.APP, tr(R.string.launcher_rows_failed), e) } } }
 
     /** Several changes in a row cause one refresh of the rows on the TV home screen. */
     private fun launcherSoon() { main.removeCallbacks(publish); main.postDelayed(publish, 5_000) }
@@ -418,6 +442,6 @@ class App : Application() {
     /** The TV guide refreshes every 12 hours and after every playlist load. */
     fun refreshGuide() = imports.execute {
         if (guide.isStale && vpn.connected && !playing) try { guide.refresh(); reminders.refresh(); ui { changed(); onStatus?.invoke(status, true) } }
-        catch (e: Exception) { Log.w("SzybkaTV", "Program TV: ${e.javaClass.simpleName}"); errors.add(Errors.Area.GUIDE, "Nie udało się odświeżyć programu TV", e) }
+        catch (e: Exception) { Log.w("SzybkaTV", "Program TV: ${e.javaClass.simpleName}"); errors.add(Errors.Area.GUIDE, tr(R.string.guide_refresh_failed), e) }
     }
 }

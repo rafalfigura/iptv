@@ -4,6 +4,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 /**
  * What the player asked the server for in the last half an hour and what came back. In memory only.
@@ -88,11 +90,11 @@ class Traffic(private val clock: () -> Long = System::currentTimeMillis) {
         fun kind(path: String): String {
             val ext = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
             return when (ext) {
-                "m3u8" -> "spis fragmentów"
-                "ts" -> "strumień (ts)"
+                "m3u8" -> tr(R.string.part_playlist)
+                "ts" -> tr(R.string.part_stream_ts)
                 "mkv", "mp4", "avi", "mov", "m4v", "webm", "mpg", "wmv", "flv" -> "film ($ext)"
                 "m4s", "aac", "vtt" -> "fragment ($ext)"
-                else -> "strumień"
+                else -> tr(R.string.part_stream)
             }
         }
 

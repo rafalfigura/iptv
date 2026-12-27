@@ -20,7 +20,7 @@ import java.util.Calendar
 
 /** Settings: every option is in its section, the remote does not get lost between columns, the password is hidden. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 class SettingsTest {
     private fun settle() { repeat(12) { Thread.sleep(25); shadowOf(Looper.getMainLooper()).idle() } }
     private fun texts(v: View): List<String> = if (v is ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else listOfNotNull((v as? TextView)?.text?.toString()?.takeIf { it.isNotEmpty() })
@@ -48,7 +48,7 @@ class SettingsTest {
             listOf("Ułóż rzędy", "Kolejność rzędów", "Liczba rzędów kategorii", "Ukryte kategorie", "Język treści", "Jakość", "Łącz wersje tego samego tytułu", "Treści dla dorosłych"),
             listOf("Klucz TMDB", "brak", "Zajęte", "Wyczyść"),
             listOf("Nad innymi aplikacjami"),
-            listOf("Wersja", "Sprawdź aktualizacje", "Sprawdzaj automatycznie", "Szukaj aktorów także w Wikidata", pl.szybkatv.data.Tmdb.NOTICE),
+            listOf("Wersja", "Sprawdź aktualizacje", "Sprawdzaj automatycznie", "Szukaj aktorów także w Wikidanych", pl.szybkatv.data.Tmdb.NOTICE),
         )
         for ((n, wanted) in expected.withIndex()) {
             val seen = a.all()
@@ -74,6 +74,7 @@ class SettingsTest {
         // Strings with a Polish sentence; addresses and file names are not texts.
         val bad = java.io.File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { f -> f.readLines().flatMap { l -> Regex("\"([^\"]*)\"").findAll(l).map { it.groupValues[1] }.filter { word.containsMatchIn(it) && ' ' in it && "SELECT" !in it && "CREATE" !in it }.map { "${f.name}: $it" } } }.toList()
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
+        for (f in listOf("values", "values-pl")) assertNull(word.find(java.io.File("src/main/res/$f/strings.xml").readText())?.value)
         val a = open()
         repeat(SettingsActivity.SECTIONS.size) { a.all().forEach { assertFalse(it, word.containsMatchIn(it) && "://" !in it && "/" !in it) }; a.press(KeyEvent.KEYCODE_DPAD_DOWN) }
     }

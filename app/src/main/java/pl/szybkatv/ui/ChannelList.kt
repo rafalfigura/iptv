@@ -9,8 +9,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import pl.szybkatv.R
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
+import pl.szybkatv.tr
 
 /**
  * Channels over the picture with what is on them now. [PlayerActivity] moves the selection, so the list needs no focus,
@@ -46,7 +48,7 @@ class ChannelList(private val activity: Activity) : LinearLayout(activity) {
         orientation = VERTICAL
         background = activity.box(PANEL, 9)
         setPadding(activity.dp(8), activity.dp(12), activity.dp(8), activity.dp(8))
-        addView(activity.label("Kanały", 13f, DIM, bold = true), params(MATCH, WRAP, left = activity.dp(10), bottom = activity.dp(8)))
+        addView(activity.label(tr(R.string.channels), 13f, DIM, bold = true), params(MATCH, WRAP, left = activity.dp(10), bottom = activity.dp(8)))
         addView(list, params(MATCH, 0, 1f))
     }
 

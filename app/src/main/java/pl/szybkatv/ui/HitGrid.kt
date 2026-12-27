@@ -8,11 +8,13 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import pl.szybkatv.R
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.GridNav
 import pl.szybkatv.core.Kind
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
+import pl.szybkatv.tr
 
 /** Search results: the same tiles as on the home screen, in groups by type with a count in the header. */
 @SuppressLint("ViewConstructor")
@@ -113,5 +115,5 @@ class HitGrid(activity: Activity, private val room: Int, private val pick: (Item
         }
     }
 
-    private companion object { const val SPAN = 20; val NAMES = arrayOf("Kanały", "Filmy", "Seriale"); const val AIR_TITLE = "W programie TV" }
+    private companion object { const val SPAN = 20; val NAMES get() = arrayOf(tr(R.string.channels), tr(R.string.movies), tr(R.string.series_many)); val AIR_TITLE get() = tr(R.string.in_guide) }
 }

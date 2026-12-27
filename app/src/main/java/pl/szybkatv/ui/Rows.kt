@@ -20,6 +20,7 @@ import pl.szybkatv.data.Home
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Query
+import pl.szybkatv.tr
 
 /** One row of the Start screen. Category rows know only the number of items at first and load their content when they show up. */
 class Row(val id: String, val title: String, val look: Look?, val category: Category? = null, var items: List<Item>? = null, val notes: List<String>? = null, /** Key for pinning and arranging. */ val key: String = "", /** The title without the number of items. */ val name: String = title) {
@@ -30,7 +31,7 @@ class Row(val id: String, val title: String, val look: Look?, val category: Cate
     var focus = -1
     var scroll: Parcelable? = null
     /** The last tile in the row. */
-    val extra get() = if (id == TODAY) "Odpal losowy" else "Pokaż wszystkie" + (category?.let { " (${it.count})" } ?: "")
+    val extra get() = if (id == TODAY) tr(R.string.play_random) else tr(R.string.show_all) + (category?.let { " (${it.count})" } ?: "")
     /** The "TV guide" tile at the start of the first channel row, when the TV type is selected. */
     var lead = 0
     val shown get() = items?.size ?: minOf(category?.count ?: 0, Home.ROW)
@@ -255,7 +256,7 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
         override fun getItemId(position: Int) = rows[position].id.hashCode().toLong()
         override fun getItemViewType(position: Int) = rows[position].look?.ordinal ?: -1
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): ViewHolder =
-            if (type < 0) object : ViewHolder(context.row(context.button("Wszystkie kategorie") { actions.categories() }, context.button("Program TV") { actions.guide() }).apply {
+            if (type < 0) object : ViewHolder(context.row(context.button(tr(R.string.all_categories)) { actions.categories() }, context.button(tr(R.string.tv_guide)) { actions.guide() }).apply {
                 layoutParams = LayoutParams(MATCH, WRAP); setPadding(context.dp(30), context.dp(10), 0, 0)
                 (getChildAt(1).layoutParams as android.widget.LinearLayout.LayoutParams).leftMargin = context.dp(8)
             }) {} else Holder(Look.entries[type])
@@ -355,7 +356,7 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
             t.tag = r
             val n = position - r.lead
             if (t is Tile) { val i = r.items?.getOrNull(n); t.bind(i, i?.let { r.now[it.key] }, r.notes?.getOrNull(n)) }
-            else { t.setTag(R.id.lead, n < 0); (t as TextView).text = if (n < 0) "Program TV" else r.extra }
+            else { t.setTag(R.id.lead, n < 0); (t as TextView).text = if (n < 0) tr(R.string.tv_guide) else r.extra }
         }
         override fun onBindViewHolder(h: ViewHolder, position: Int, payloads: MutableList<Any>) = onBindViewHolder(h, position)
     }

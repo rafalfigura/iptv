@@ -36,7 +36,7 @@ import java.time.Duration
 
 /** Reminders about broadcasts: when, in what words, and what the card over the screen does. Everything here is made up; SHOTS=directory saves pictures. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReminderTest {
     private val app = RuntimeEnvironment.getApplication() as App

@@ -13,8 +13,10 @@ import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
+import pl.szybkatv.R
 import pl.szybkatv.core.Seek
 import pl.szybkatv.data.Item
+import pl.szybkatv.tr
 
 /** An item of the selection panel; without [act] it is a header. */
 class Choice(val text: String, val on: Boolean = false, val act: (() -> Unit)? = null)
@@ -162,7 +164,7 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
             var sum = 0
             all.forEachIndexed { i, b ->
                 val star = names[i].take(1).takeIf { it == "★" || it == "☆" }
-                b.text = if (star == null || step == 0) names[i] else if (step == 1) "$star Ulubione" else star
+                b.text = if (star == null || step == 0) names[i] else if (step == 1) tr(R.string.star_favourite, star) else star
                 b.contentDescription = if (star == null) null else names[i].drop(2)
                 val side = dp(if (step == 0) 14 else 8)
                 b.setPadding(side, 0, side, 0)
@@ -251,7 +253,7 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
             if (act == null) panelRows.addView(text(10f, 0xFF9AA6B8.toInt(), bold = true).apply { text = r.text.uppercase() }, params(MATCH, WRAP, left = dp(10), top = dp(6), bottom = dp(4)))
             else panelRows.addView(choice(r, act), params(MATCH, dp(38)))
         }
-        panelRows.addView(choice(Choice("Zamknij"), ::closePanel), params(MATCH, dp(38), top = dp(6)))
+        panelRows.addView(choice(Choice(tr(R.string.close)), ::closePanel), params(MATCH, dp(38), top = dp(6)))
         panel.visible(true)
         val all = (0 until panelRows.childCount).map(panelRows::getChildAt)
         (all.firstOrNull { it.isActivated } ?: all.first { it.isFocusable }).requestFocus()

@@ -12,7 +12,7 @@ import java.util.Random
 
 /** Measures search on an artificial playlist of 150 thousand items. Run by hand: BENCH=1. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class BigSearchBench {
     @Test fun search() {
         assumeTrue(System.getenv("BENCH") != null)

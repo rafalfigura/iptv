@@ -9,6 +9,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 /** Where a film is downloaded from, over one connection at a time. Everything but [cut] is called from one thread. */
 interface Origin {
@@ -165,7 +167,7 @@ class Ahead(
                     try {
                         if (fresh) connect(goal)
                         val n = origin.read(buf)
-                        if (n < 0) { if (!ended()) throw IOException("Połączenie zakończyło się przed końcem filmu") }
+                        if (n < 0) { if (!ended()) throw IOException(tr(R.string.ended_early)) }
                         else if (n > 0) store(buf, n)
                     } catch (e: Disk) { return fail(e) }
                     catch (e: IOException) { failed(e, mine) }
@@ -204,7 +206,7 @@ class Ahead(
                 if (met && whole >= 0 && length >= 0 && whole != length) {
                     // Another file, or a page with a message instead of the film. The player may start over with it, but never mix the two.
                     if (hungry) { pieces.values.toList().forEach(::drop); met = false; length = -1 }
-                    throw IOException("Serwer podał inny plik")
+                    throw IOException(tr(R.string.other_file))
                 }
                 met = true
                 if (whole >= 0) length = whole
@@ -259,7 +261,7 @@ class Ahead(
         private fun fail(e: Disk) = lock.withLock { if (!stopped) { broken = true; error = e; change.signalAll() } }
     }
 
-    private class Disk(e: IOException) : IOException("Nie da się zapisać na dysku", e)
+    private class Disk(e: IOException) : IOException(tr(R.string.disk_write_failed), e)
 
     inner class Reader internal constructor(private val mine: Loader, private var at: Long) {
         private var file: RandomAccessFile? = null
@@ -311,7 +313,7 @@ class Ahead(
             file = null; open = null
         }
 
-        private fun check() { if (mine.stopped) throw IOException("Strumień zamknięty") }
+        private fun check() { if (mine.stopped) throw IOException(tr(R.string.stream_closed)) }
 
         private inline fun await(ready: () -> Boolean) {
             if (ready()) return

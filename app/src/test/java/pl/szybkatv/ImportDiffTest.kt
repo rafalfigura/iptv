@@ -14,7 +14,7 @@ import java.util.Random
 
 /** A refresh writes only the differences, and the result is the same as if the whole playlist were loaded anew. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class ImportDiffTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val db = Db(context)

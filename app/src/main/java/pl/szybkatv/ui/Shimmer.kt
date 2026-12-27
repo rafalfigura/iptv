@@ -12,6 +12,8 @@ import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 /**
  * Grey shapes in the place of what is still loading, with a light passing over them. [tall] is the height in pixels, or MATCH;
@@ -29,7 +31,7 @@ class Shimmer(context: Context, private val tall: Int, private val shapes: (Floa
     /** The viewer may have turned animations off in Android; the shapes alone say enough then. */
     private val moves = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
 
-    init { contentDescription = "Wczytuję" }
+    init { contentDescription = tr(R.string.loading) }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), if (tall == MATCH) MeasureSpec.getSize(h) else resolveSize(tall, h))
 

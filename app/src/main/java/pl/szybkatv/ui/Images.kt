@@ -13,6 +13,7 @@ import android.os.Looper
 import android.util.LruCache
 import android.view.View
 import android.widget.ImageView
+import pl.szybkatv.R
 import pl.szybkatv.core.Contrast
 import pl.szybkatv.core.ImageQueue
 import pl.szybkatv.data.Halted
@@ -20,6 +21,7 @@ import pl.szybkatv.data.HttpError
 import pl.szybkatv.data.Tmdb
 import pl.szybkatv.data.Vpn
 import java.io.File
+import pl.szybkatv.tr
 
 private val KNOWN = listOf("tmdb.org", "picons.top", "fastpic.org", "wikimedia.org", "fwcdn.pl", "gstatic.com", "epg.ovh", "media-amazon.com")
 private const val SHADE = 0xBF000000.toInt()
@@ -150,7 +152,7 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
         val host = if (url.startsWith("tmdb")) "tmdb.org" else android.net.Uri.parse(url).host.orEmpty()
         android.util.Log.i("SzybkaTV", "Okładka: ${(e.cause ?: e).javaClass.simpleName} ${(e as? HttpError)?.code ?: ""} ${if (KNOWN.any(host::endsWith)) host else "inny serwer"}")
         // Which picture it was is not worth it: there are hundreds of them.
-        (context as? pl.szybkatv.App)?.errors?.add(pl.szybkatv.data.Errors.Area.IMAGES, "Nie udało się pobrać obrazka", e, title = "serwer: " + (KNOWN.firstOrNull(host::endsWith)?.substringBefore('.') ?: "inny"))
+        (context as? pl.szybkatv.App)?.errors?.add(pl.szybkatv.data.Errors.Area.IMAGES, tr(R.string.image_failed), e, title = tr(R.string.step_server) + (KNOWN.firstOrNull(host::endsWith)?.substringBefore('.') ?: tr(R.string.other_low)))
     }
 
     /** [spare] is a second address when the first does not work; "tmdb:…" means a cover from TMDB. */

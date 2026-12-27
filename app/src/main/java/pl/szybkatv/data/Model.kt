@@ -1,8 +1,10 @@
 package pl.szybkatv.data
 
 import android.content.Context
+import pl.szybkatv.R
 import pl.szybkatv.core.XtreamLogin
 import java.io.File
+import pl.szybkatv.tr
 
 class Source(
     val id: Long, val name: String, val xtream: Boolean, val url: String,
@@ -24,10 +26,12 @@ class Source(
 }
 
 class Category(
-    val id: Long, val name: String, val count: Int, val kind: Int = -1,
+    val id: Long, name: String, val count: Int, val kind: Int = -1,
     /** The provider's name, unchanged between refreshes. */ val raw: String = "",
     val hidden: Boolean = false, /** At least half of the items are Polish. */ val polish: Boolean = false,
-)
+) {
+    val name = if (name == Names.NO_CATEGORY) tr(R.string.no_category) else name
+}
 
 class Item(
     val id: Long, val source: Long, val kind: Int, val name: String, val region: String,

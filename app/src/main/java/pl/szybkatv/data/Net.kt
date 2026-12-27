@@ -9,12 +9,14 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 /** The server answered but refused; [retryAfter] in seconds when it told us to wait. */
-class HttpError(val code: Int, val retryAfter: Long) : IOException("Serwer odpowiedział kodem $code")
+class HttpError(val code: Int, val retryAfter: Long) : IOException(tr(R.string.server_code, code))
 
 /** A download interrupted because playback started. */
-class Halted : IOException("Przerwane przez odtwarzanie")
+class Halted : IOException(tr(R.string.halted))
 
 object Net {
     /** One request in progress; [big] is a playlist or TV guide download. */
@@ -46,12 +48,12 @@ object Net {
     }
 
     /** The connection broke while the answer was being read. The text has no address in it, unlike the one from the system. */
-    class Cut(e: IOException) : IOException("Połączenie zostało przerwane", e)
+    class Cut(e: IOException) : IOException(tr(R.string.connection_cut), e)
 
     const val DEFAULT_UA = "SzybkaTV/1.0 (Android TV)"
 
     /** Set once at start; without the tunnel it throws before any connection is made. */
-    @Volatile var guard: () -> Unit = { throw IOException("Strażnik VPN nie działa") }
+    @Volatile var guard: () -> Unit = { throw IOException(tr(R.string.guard_off)) }
 
     /** The tunnel's client; set once at start. */
     @Volatile var client: () -> OkHttpClient = { Tunnel.none.client }
@@ -67,13 +69,13 @@ object Net {
         try {
             var target = url
             repeat(6) {
-                if (!allow(target)) throw IOException("Niedozwolony serwer")
+                if (!allow(target)) throw IOException(tr(R.string.server_not_allowed))
                 val r = try { send(target, ua, timeout, bearer, a, whole) } catch (e: Vpn.Blocked) { throw e } catch (e: IOException) { throw if (a.stopped) Halted() else unreachable(e) }
                 // A redirect must not be followed with a token, because it would reach a foreign server.
                 if (r.code in 300..399 && bearer.isEmpty()) {
                     val next = r.header("Location")?.let { r.request.url.resolve(it) }
                     r.close()
-                    target = (next ?: throw IOException("Puste przekierowanie")).toString()
+                    target = (next ?: throw IOException(tr(R.string.empty_redirect))).toString()
                     return@repeat
                 }
                 if (r.code != 200) {
@@ -84,7 +86,7 @@ object Net {
                 done = true
                 return Body(r.body!!.byteStream(), a)
             }
-            throw IOException("Za dużo przekierowań")
+            throw IOException(tr(R.string.many_redirects))
         } finally { if (!done) active -= a }
     }
 
@@ -97,7 +99,7 @@ object Net {
 
     private fun send(url: String, ua: String, timeout: Int, bearer: String, a: Active, whole: Int): Response {
         guard()
-        val b = try { Request.Builder().url(url) } catch (e: IllegalArgumentException) { throw IOException("Zły adres") }
+        val b = try { Request.Builder().url(url) } catch (e: IllegalArgumentException) { throw IOException(tr(R.string.bad_address)) }
         b.header("User-Agent", header(ua).ifEmpty { DEFAULT_UA })
         if (bearer.isNotEmpty()) b.header("Authorization", "Bearer $bearer")
         val call = client().newBuilder().followRedirects(false)
@@ -108,7 +110,10 @@ object Net {
         return call.execute()
     }
 
-    private fun unreachable(e: IOException) = IOException("Serwer nie odpowiada", e)
+    /** No answer at all. */
+    class Silent(e: IOException) : IOException(tr(R.string.server_silent), e)
+
+    private fun unreachable(e: IOException) = Silent(e)
 
     fun text(url: String, ua: String = ""): String =
         open(url, ua, 10_000).use { it.readBytes().toString(Charsets.UTF_8) }

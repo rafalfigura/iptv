@@ -7,7 +7,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.TextView
+import pl.szybkatv.R
 import pl.szybkatv.data.Errors
+import pl.szybkatv.tr
 
 /** What went wrong lately: a list with the newest at the top, OK shows technical details. */
 class ErrorsActivity : Activity() {
@@ -20,13 +22,13 @@ class ErrorsActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        filter = button("Obszar: wszystkie") {
-            val names = listOf("wszystkie") + Errors.Area.entries.map { it.label }
-            Dialogs.pick(this, "Który obszar pokazać?", names.toTypedArray(), (area?.ordinal ?: -1) + 1) { area = Errors.Area.entries.getOrNull(it - 1); filter.text = "Obszar: ${names[it]}"; load() }
+        filter = button(tr(R.string.area_all)) {
+            val names = listOf(tr(R.string.all_low)) + Errors.Area.entries.map { it.label }
+            Dialogs.pick(this, tr(R.string.area_ask), names.toTypedArray(), (area?.ordinal ?: -1) + 1) { area = Errors.Area.entries.getOrNull(it - 1); filter.text = tr(R.string.area_one, names[it]); load() }
         }
-        clear = button("Wyczyść historię") {
-            AlertDialog.Builder(this).setTitle("Wyczyścić historię błędów?").setMessage("Znikną wszystkie wpisy, ze wszystkich obszarów.")
-                .setPositiveButton("Wyczyść") { _, _ -> app.read { app.errors.clear(); app.ui { filter.requestFocus(); load() } } }.setNegativeButton("Anuluj", null).show()
+        clear = button(tr(R.string.history_clear)) {
+            AlertDialog.Builder(this).setTitle(tr(R.string.errors_clear_ask)).setMessage(tr(R.string.errors_clear_note))
+                .setPositiveButton(tr(R.string.clear)) { _, _ -> app.read { app.errors.clear(); app.ui { filter.requestFocus(); load() } } }.setNegativeButton(tr(R.string.cancel), null).show()
         }
         empty = label("", 15f, DIM, lines = 3)
         list = StableList(this).apply {
@@ -38,11 +40,11 @@ class ErrorsActivity : Activity() {
             setPadding(dp(30), dp(18), dp(30), dp(12))
             addView(row().apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                addView(label("Historia błędów", 18f, bold = true), params(0, WRAP, 1f))
+                addView(label(tr(R.string.error_history), 18f, bold = true), params(0, WRAP, 1f))
                 addView(filter, params(WRAP, WRAP, right = dp(6)))
                 addView(clear)
             })
-            addView(label("Ostatnie ${Errors.DAYS} dni, najwyżej ${Errors.MAX} wpisów. Bez adresów, loginów i haseł. OK pokazuje szczegóły.", 13f, DIM), params(MATCH, WRAP, top = dp(8), bottom = dp(6), left = dp(4)))
+            addView(label(tr(R.string.errors_hint, Errors.DAYS, Errors.MAX), 13f, DIM), params(MATCH, WRAP, top = dp(8), bottom = dp(6), left = dp(4)))
             addView(empty, params(MATCH, WRAP, top = dp(20), left = dp(4)))
             addView(list, params(MATCH, 0, 1f))
         })
@@ -58,7 +60,7 @@ class ErrorsActivity : Activity() {
                 if (isDestroyed || a != area) return@ui
                 all = found
                 Adapter.notifyDataSetChanged()
-                empty.text = if (found.isNotEmpty()) "" else if (a == null) "Nie ma żadnych błędów." else "W tym obszarze nie ma błędów."
+                empty.text = if (found.isNotEmpty()) "" else if (a == null) tr(R.string.errors_none) else tr(R.string.errors_none_area)
                 empty.visible(found.isEmpty()); list.visible(found.isNotEmpty())
                 if (first && found.isNotEmpty()) list.post { list.requestFocus() }
             }
@@ -67,7 +69,7 @@ class ErrorsActivity : Activity() {
 
     private fun details(e: Errors.Entry) {
         Dialogs.long(this, e.text, listOf(e.area.label + if (e.about().isEmpty()) "" else "  ·  ${e.about()}",
-            if (e.count > 1) "razy: ${e.count}\npierwszy: ${Errors.stamp(e.first)}\nostatni: ${Errors.stamp(e.last)}" else Errors.stamp(e.last), e.more()).joinToString("\n\n"))
+            if (e.count > 1) tr(R.string.err_counts, e.count, Errors.stamp(e.first), Errors.stamp(e.last)) else Errors.stamp(e.last), e.more()).joinToString("\n\n"))
     }
 
     private val Adapter = object : BaseAdapter() {
@@ -84,7 +86,7 @@ class ErrorsActivity : Activity() {
             val top = (v as ViewGroup).getChildAt(0) as ViewGroup
             (top.getChildAt(0) as TextView).text = listOf(e.area.label, e.about()).filter { it.isNotEmpty() }.joinToString("  ·  ")
             (top.getChildAt(1) as TextView).text = e.whenText()
-            (v.getChildAt(1) as TextView).text = e.text + e.blamed().let { if (it.isEmpty()) "" else "  Winny: $it" }
+            (v.getChildAt(1) as TextView).text = e.text + e.blamed().let { if (it.isEmpty()) "" else tr(R.string.err_blamed_line, it) }
             return v
         }
     }

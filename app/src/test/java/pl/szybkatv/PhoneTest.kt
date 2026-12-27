@@ -33,7 +33,7 @@ import kotlin.concurrent.thread
 
 /** Settings from the phone: who gets in, what they see, and what does not happen without OK on the TV. Real sockets on the loopback address. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 class PhoneTest {
     private val app = RuntimeEnvironment.getApplication() as App
     private lateinit var c: ActivityController<PhoneActivity>

@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
 import org.json.JSONException
 import pl.szybkatv.App
+import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Scrub
 import pl.szybkatv.core.Verdict
@@ -17,18 +18,21 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import pl.szybkatv.tr
 
 /**
  * What went wrong lately, for technically minded viewers. It has its own small database and its own thread, so it never delays anything.
  * Everything goes through [Scrub] before it is stored: no addresses, logins, passwords, keys or IP numbers.
  */
 class Errors(private val app: App) {
-    enum class Area(val label: String) {
-        PLAY("odtwarzanie"), EPISODES("odcinki"), LIST("lista"), GUIDE("program TV"), ACCOUNT("konto"), VPN("Surfshark"), UPDATE("aktualizacja"), IMAGES("obrazki"), APP("aplikacja")
+    enum class Area(private val text: Int) {
+        PLAY(R.string.area_playback), EPISODES(R.string.area_episodes), LIST(R.string.area_list), GUIDE(R.string.area_guide), ACCOUNT(R.string.blame_account), VPN(R.string.surfshark), UPDATE(R.string.area_update), IMAGES(R.string.area_images), APP(R.string.area_app);
+
+        val label get() = tr(text)
     }
 
     class Entry(val id: Long, val area: Area, val first: Long, val last: Long, val count: Int, val account: String, val title: String, val text: String, val detail: String, /** Every occurrence, the newest first; older versions of the app did not save them. */ val times: List<Time> = emptyList()) {
-        fun whenText() = stamp(last) + if (count > 1) "  ×$count, od ${stamp(first)}" else ""
+        fun whenText() = stamp(last) + if (count > 1) tr(R.string.err_since, count, stamp(first)) else ""
         /** What it concerns; may be empty. */
         fun about() = listOf(account, title).filter { it.isNotEmpty() }.joinToString("  ·  ")
         /** "serwer 11, internet 2"; empty when nobody judged it. */
@@ -36,11 +40,11 @@ class Errors(private val app: App) {
         /** Technical details with every occurrence. */
         fun more(): String {
             val told = times.filter { it.detail.isNotEmpty() || count > 1 }
-            val head = if (count > 1) "Każde wystąpienie" + (if (told.size < count) " (zapisane ostatnie ${told.size} z $count)" else "") + ":\n" else ""
-            val blamed = blamed().let { if (it.isEmpty()) "" else "Winny: $it" }
+            val head = if (count > 1) tr(R.string.err_each) + (if (told.size < count) tr(R.string.err_kept, told.size, count) else "") + ":\n" else ""
+            val blamed = blamed().let { if (it.isEmpty()) "" else tr(R.string.blamed, it) }
             return listOf(blamed, detail, if (told.isEmpty()) "" else head + told.joinToString("\n\n") { t -> listOf(stamp(t.at) + t.blame?.let { "  ${it.label}" }.orEmpty(), t.detail).filter { it.isNotEmpty() }.joinToString("\n") }).filter { it.isNotEmpty() }.joinToString("\n\n")
         }
-        fun whole() = listOf("${stamp(last)}  ${area.label}" + if (count > 1) "  (razy: $count, pierwszy raz ${stamp(first)})" else "", about(), text, more()).filter { it.isNotEmpty() }.joinToString("\n")
+        fun whole() = listOf("${stamp(last)}  ${area.label}" + if (count > 1) tr(R.string.err_times, count, stamp(first)) else "", about(), text, more()).filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     /** One occurrence: what differs between repetitions of the same error. */
@@ -95,7 +99,7 @@ class Errors(private val app: App) {
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             // The process is about to end, so this is written at once and without the database.
-            try { crash.writeText("${System.currentTimeMillis()}\n${e.javaClass.simpleName}\n${try { facts() } catch (x: Throwable) { FACTS + "nieznany" }}\nwątek ${t.name.filter { it.isLetterOrDigit() || it in " -_" }.take(40)}\n" + trace(e, if (ready) Scrub(secrets) else null)) } catch (x: Throwable) { }
+            try { crash.writeText("${System.currentTimeMillis()}\n${e.javaClass.simpleName}\n${try { facts() } catch (x: Throwable) { FACTS + tr(R.string.unknown_low) }}\n${tr(R.string.err_thread)} ${t.name.filter { it.isLetterOrDigit() || it in " -_" }.take(40)}\n" + trace(e, if (ready) Scrub(secrets) else null)) } catch (x: Throwable) { }
             before?.uncaughtException(t, e)
         }
     }
@@ -108,7 +112,7 @@ class Errors(private val app: App) {
                 val s = scrub()
                 val l = if (crash.exists()) crash.readLines().map(s::name) else return@execute
                 crash.delete()
-                if (l.size > 2) store(Area.APP, l[0].toLong(), "", "", "Aplikacja się zamknęła: ${l[1]}", (l.drop(3) + l[2]).joinToString("\n"), l.drop(1).filterNot { it.startsWith(FACTS) }.joinToString())
+                if (l.size > 2) store(Area.APP, l[0].toLong(), "", "", tr(R.string.app_crashed, l[1]), (l.drop(3) + l[2]).joinToString("\n"), l.drop(1).filterNot { it.startsWith(FACTS) }.joinToString())
             } catch (e: Exception) { Log.w(TAG, "Historia błędów: ${e.javaClass.simpleName}") }
         }
     }
@@ -127,12 +131,12 @@ class Errors(private val app: App) {
             line.execute {
                 try {
                     val s = scrub()
-                    val what = if (e == null) "" else "błąd: ${chain(e)}"
-                    val stage = if (e == null) "" else stage(e).let { if (it.isEmpty()) "" else "etap: $it" }
-                    val said = if (e == null) "" else messages(e).joinToString(" | ").let { if (it.isEmpty()) "" else "treść: ${Causes.plain(s.text(it)).take(3000)}" }
+                    val what = if (e == null) "" else tr(R.string.err_error, chain(e))
+                    val stage = if (e == null) "" else stage(e).let { if (it.isEmpty()) "" else tr(R.string.err_stage, it) }
+                    val said = if (e == null) "" else messages(e).joinToString(" | ").let { if (it.isEmpty()) "" else tr(R.string.err_text, Causes.plain(s.text(it)).take(3000)) }
                     val where = if (e == null || area != Area.APP) "" else trace(e, null)
                     val fixed = listOf(what, code, stage, said, s.name(more), where).filter { it.isNotEmpty() }
-                    val changing = listOf(if (attempt > 0) "próba: $attempt" else "", if (ms >= 0) "czas: $ms ms" else "", facts)
+                    val changing = listOf(if (attempt > 0) tr(R.string.err_attempt, attempt) else "", if (ms >= 0) tr(R.string.err_time, ms) else "", facts)
                     store(area, at, s.name(account), s.name(title), s.text(text), (fixed + changing.filter { it.isNotEmpty() }).joinToString("\n"), listOf(what, code, stage).joinToString("|"), verdict?.blame,
                         listOf(verdict?.why.orEmpty(), changing.take(2).filter { it.isNotEmpty() }.joinToString(", "), s.name(steps)).filter { it.isNotEmpty() }.joinToString("\n"))
                 } catch (x: Exception) { Log.w(TAG, "Historia błędów: ${x.javaClass.simpleName}") }
@@ -143,10 +147,10 @@ class Errors(private val app: App) {
     private fun facts(): String {
         val v = app.vpn
         val state = when (v.state) {
-            Vpn.State.CONFIRMED -> "połączony"; Vpn.State.UNCONFIRMED -> "połączony, niepotwierdzony"; Vpn.State.CHECKING -> "łączenie"; Vpn.State.NOT_SURFSHARK -> "inny VPN"
-            Vpn.State.DISCONNECTED -> "rozłączony"; Vpn.State.NOT_INSTALLED -> "brak aplikacji"; Vpn.State.OTHER_VPN -> "jest też inny VPN"
+            Vpn.State.CONFIRMED -> tr(R.string.vpn_on); Vpn.State.UNCONFIRMED -> tr(R.string.vpn_unconfirmed); Vpn.State.CHECKING -> tr(R.string.connecting); Vpn.State.NOT_SURFSHARK -> tr(R.string.vpn_other)
+            Vpn.State.DISCONNECTED -> tr(R.string.vpn_disconnected); Vpn.State.NOT_INSTALLED -> tr(R.string.vpn_no_app); Vpn.State.OTHER_VPN -> tr(R.string.vpn_also_other)
         }
-        return "$FACTS$state" + v.place?.country?.takeIf { it.isNotEmpty() }?.let { ", $it" }.orEmpty() + "\naplikacja: ${name()}"
+        return "$FACTS$state" + v.place?.country?.takeIf { it.isNotEmpty() }?.let { ", $it" }.orEmpty() + tr(R.string.err_app, name())
     }
 
     private fun name() = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
@@ -210,34 +214,37 @@ class Errors(private val app: App) {
         /** Parts of an address that are no secret; hiding them would only make texts unreadable. */
         private val PLAIN = setOf("type", "output", "action")
 
-        fun stamp(at: Long): String = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.ROOT).format(Date(at))
+        fun stamp(at: Long): String = SimpleDateFormat(tr(R.string.date_stamp), Locale.ROOT).format(Date(at))
 
-        fun text(all: List<Entry>) = "Szybka TV, historia błędów, ${stamp(System.currentTimeMillis())}\n\n" + all.joinToString("\n\n") { it.whole() } + "\n"
+        fun text(all: List<Entry>) = tr(R.string.err_title, stamp(System.currentTimeMillis())) + all.joinToString("\n\n") { it.whole() } + "\n"
 
         /** One error in a few technical lines. */
-        fun describe(e: Throwable, s: Scrub) = listOf("błąd: ${chain(e)}", stage(e).let { if (it.isEmpty()) "" else "etap: $it" }, messages(e).joinToString(" | ").let { if (it.isEmpty()) "" else "treść: ${Causes.plain(s.text(it)).take(3000)}" }).filter { it.isNotEmpty() }.joinToString("\n")
+        fun describe(e: Throwable, s: Scrub) = listOf(tr(R.string.err_error, chain(e)), stage(e).let { if (it.isEmpty()) "" else tr(R.string.err_stage, it) }, messages(e).joinToString(" | ").let { if (it.isEmpty()) "" else tr(R.string.err_text, Causes.plain(s.text(it)).take(3000)) }).filter { it.isNotEmpty() }.joinToString("\n")
 
         /** Kinds of errors from the outside in, with codes. */
         fun chain(e: Throwable) = Health.why(e)
 
         /** Our own texts repeat the short description, so only foreign ones are worth adding. */
-        private fun messages(e: Throwable) = generateSequence(e) { it.cause }.take(6).filter { it !is HttpError && it !is Vpn.Blocked }.mapNotNull { it.message }.filter { it.isNotBlank() && it != "Serwer nie odpowiada" }.distinct().toList()
+        private fun messages(e: Throwable) = generateSequence(e) { it.cause }.take(6).filter { it !is HttpError && it !is Vpn.Blocked && it !is Net.Silent }.mapNotNull { it.message }.filter { it.isNotBlank() }.distinct().toList()
+
+        /** Whether the device could not decode the picture or sound; [all] is the whole chain. */
+        fun decoder(all: List<Throwable>) = all.any { it is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException || it is androidx.media3.decoder.DecoderException || it is android.media.MediaCodec.CodecException }
 
         /** Where in the conversation with the server it broke; empty when it is not about the network. */
         fun stage(e: Throwable): String {
             val all = generateSequence(e) { it.cause }.take(8).toList()
             val last = all.last()
             return when {
-                all.any { it is Vpn.Blocked } -> "blokada bez Surfsharka"
-                all.any { it is Net.Cut } -> "odczyt"
+                all.any { it is Vpn.Blocked } -> tr(R.string.stage_blocked)
+                all.any { it is Net.Cut } -> tr(R.string.stage_read)
                 all.any { it is java.net.UnknownHostException } -> "DNS"
-                all.any { it is javax.net.ssl.SSLException } -> "szyfrowanie"
-                all.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } || last is java.net.SocketTimeoutException && last.message.orEmpty().contains("connect", true) -> "łączenie"
-                all.any { it is HttpError || it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException } -> "nagłówki"
-                all.any { it is JSONException || it is org.xmlpull.v1.XmlPullParserException } -> "odczyt odpowiedzi"
-                all.any { it is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException || it is androidx.media3.decoder.DecoderException || it is android.media.MediaCodec.CodecException } -> "dekoder"
-                all.filterIsInstance<androidx.media3.datasource.HttpDataSource.HttpDataSourceException>().any { it.type == androidx.media3.datasource.HttpDataSource.HttpDataSourceException.TYPE_READ } -> "odczyt"
-                last is java.net.SocketTimeoutException || last is java.net.SocketException || last is java.io.EOFException -> "nagłówki"
+                all.any { it is javax.net.ssl.SSLException } -> tr(R.string.stage_tls)
+                all.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } || last is java.net.SocketTimeoutException && last.message.orEmpty().contains("connect", true) -> tr(R.string.connecting)
+                all.any { it is HttpError || it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException } -> tr(R.string.stage_headers)
+                all.any { it is JSONException || it is org.xmlpull.v1.XmlPullParserException } -> tr(R.string.stage_parse)
+                decoder(all) -> tr(R.string.stage_decoder)
+                all.filterIsInstance<androidx.media3.datasource.HttpDataSource.HttpDataSourceException>().any { it.type == androidx.media3.datasource.HttpDataSource.HttpDataSourceException.TYPE_READ } -> tr(R.string.stage_read)
+                last is java.net.SocketTimeoutException || last is java.net.SocketException || last is java.io.EOFException -> tr(R.string.stage_headers)
                 else -> ""
             }
         }

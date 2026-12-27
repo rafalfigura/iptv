@@ -2,9 +2,11 @@ package pl.szybkatv.ui
 
 import android.app.Activity
 import android.os.Bundle
+import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Query
+import pl.szybkatv.tr
 
 /** A whole category in a grid. */
 class GridActivity : Activity() {
@@ -36,7 +38,7 @@ class GridActivity : Activity() {
             setOnItemLongClickListener { _, _, pos, _ -> tiles.at(pos)?.let { i -> Play.menu(this@GridActivity, i, queue(i), favourites = category == Query.FAVOURITES, watch = category == Query.WATCH, forgotten = if (category == Query.RECENT) ::removed else null) { app.changed(); if (it == null) finish() else if (category == Query.FAVOURITES || category == Query.WATCH) removed() else { seen = app.dataVersion; tiles.reload(it.id) } } }; true }
         }
         sort = button("") {
-            Dialogs.pick(this, "Kolejność", Dialogs.SORT, app.settings.sort) { app.settings.sort = it; app.changed(); load() }
+            Dialogs.pick(this, tr(R.string.order), Dialogs.SORT, app.settings.sort) { app.settings.sort = it; app.changed(); load() }
         }
         heading = label(intent.getStringExtra("title").orEmpty(), 20f, bold = true)
         setContentView(column().apply {
@@ -68,7 +70,7 @@ class GridActivity : Activity() {
 
     private fun load(then: () -> Unit = {}) {
         seen = app.dataVersion
-        sort.text = "Sortuj: ${Dialogs.SORT[app.settings.sort].lowercase()}"
+        sort.text = tr(R.string.sort_by, Dialogs.SORT[app.settings.sort].lowercase())
         val q = Home.query(app.settings)
         app.read {
             val ids = app.db.ids(Query(kind, category, q.regions, q.minQuality, q.sort, q.adult))

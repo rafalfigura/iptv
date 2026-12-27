@@ -46,7 +46,7 @@ class RowOrderTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class HomeRowsTest {
     private val context = RuntimeEnvironment.getApplication()
     private val db = Db(context)

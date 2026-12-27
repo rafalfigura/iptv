@@ -7,12 +7,14 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Seek
 import pl.szybkatv.data.Details
 import pl.szybkatv.data.Episode
 import pl.szybkatv.data.Info
 import pl.szybkatv.data.Item
+import pl.szybkatv.tr
 
 /** Film: description and playback. Series: seasons and episodes. */
 class DetailActivity : Activity() {
@@ -132,28 +134,28 @@ class DetailActivity : Activity() {
         buttons.removeAllViews()
         fun add(text: String, act: () -> Unit) = buttons.addView(button(text, act), params(WRAP, WRAP, right = dp(8)))
         if (i.kind == Kind.MOVIE) {
-            add(if (Seek.canResume(i.pos, i.dur)) "▶ Odtwórz (przerwane na ${Seek.time(i.pos)})" else "▶ Odtwórz") { playMovie(i) }
+            add(if (Seek.canResume(i.pos, i.dur)) tr(R.string.play_stopped_at, Seek.time(i.pos)) else tr(R.string.play_button)) { playMovie(i) }
         }
         else {
-            add("▶ Odtwórz") { details?.episodes?.let(Play::next)?.let(::playEpisode) }
+            add(tr(R.string.play_button)) { details?.episodes?.let(Play::next)?.let(::playEpisode) }
             buttons.getChildAt(0).tag = PLAY
             showPlay()
         }
-        add(if (i.fav) "★ W ulubionych" else "☆ Do ulubionych") {
+        add(if (i.fav) tr(R.string.fav_on_button) else tr(R.string.fav_add_button)) {
             app.write {
                 app.db.setFavourite(i.key, !i.fav)
                 val new = app.db.item(i.id)
                 app.ui { app.changed(); Play.said(app, !i.fav); if (new != null) show(new) }
             }
         }
-        if (i.kind != Kind.LIVE) add(if (i.watch) "✓ Do obejrzenia" else "+ Do obejrzenia") {
+        if (i.kind != Kind.LIVE) add(if (i.watch) tr(R.string.watch_on_button) else tr(R.string.watch_add_button)) {
             app.write {
                 app.db.setWatch(i.key, !i.watch)
                 val new = app.db.item(i.id)
                 app.ui { app.changed(); Play.saidWatch(app, !i.watch); if (new != null) show(new) }
             }
         }
-        add("Opis") { AlertDialog.Builder(this).setTitle(i.name).setMessage(plot.text).show() }
+        add(tr(R.string.description)) { AlertDialog.Builder(this).setTitle(i.name).setMessage(plot.text).show() }
         buttons.getChildAt(buttons.childCount - 1).tag = MORE
         showMore()
         if (i.kind == Kind.MOVIE || focused >= 0) (buttons.getChildAt(focused)?.takeIf { it.isEnabled && it.visibility == android.view.View.VISIBLE } ?: firstButton())?.requestFocus()
@@ -165,7 +167,7 @@ class DetailActivity : Activity() {
     private fun showPlay() {
         val b = buttons.findViewWithTag<TextView>(PLAY) ?: return
         val e = details?.episodes?.let(Play::next)
-        b.text = if (e != null && Seek.canResume(e.pos, e.dur)) "▶ Wznów S${e.season} O${e.number}" else "▶ Odtwórz"
+        b.text = if (e != null && Seek.canResume(e.pos, e.dur)) tr(R.string.resume_episode_button, e.season, e.number) else tr(R.string.play_button)
         b.isEnabled = e != null
         b.alpha = if (e != null) 1f else 0.45f
     }
@@ -184,7 +186,7 @@ class DetailActivity : Activity() {
     /** Only when episodes could not be fetched. */
     private fun retry(i: Item) {
         for (n in 0 until buttons.childCount) if (buttons.getChildAt(n).tag == RETRY) return
-        buttons.addView(button("Spróbuj ponownie") { message.visible(false); fetch(i) }.apply { tag = RETRY }, params(WRAP, WRAP, right = dp(8)))
+        buttons.addView(button(tr(R.string.try_again)) { message.visible(false); fetch(i) }.apply { tag = RETRY }, params(WRAP, WRAP, right = dp(8)))
         buttons.getChildAt(buttons.childCount - 1).requestFocus()
     }
 
@@ -218,9 +220,9 @@ class DetailActivity : Activity() {
         app.ui {
             if (isDestroyed) return@ui
             message.text = when {
-                result == null && i.kind == Kind.SERIES && details == null -> "Nie udało się pobrać odcinków. ${got.why}"
+                result == null && i.kind == Kind.SERIES && details == null -> tr(R.string.episodes_failed_why, got.why)
                 result != null && i.kind == Kind.SERIES && got.why.isNotEmpty() -> got.why
-                result != null && i.kind == Kind.SERIES && result.episodes.isEmpty() -> "Ten serial nie ma jeszcze odcinków na liście."
+                result != null && i.kind == Kind.SERIES && result.episodes.isEmpty() -> tr(R.string.episodes_none_yet)
                 else -> ""
             }
             message.visible(message.text.isNotEmpty())
@@ -280,15 +282,15 @@ class DetailActivity : Activity() {
         // A playlist without an account knows nothing about its episodes.
         if (e.plot.isEmpty() && e.line.isEmpty() && !ask) {
             val options = arrayListOf<Pair<String, () -> Unit>>()
-            if (resume) { options += "Wznów" to { playEpisode(e, ask = false) }; options += "Od początku" to { playEpisode(e, ask = false, restart = true) } }
-            else options += "Odtwórz" to { playEpisode(e) }
+            if (resume) { options += tr(R.string.resume) to { playEpisode(e, ask = false) }; options += tr(R.string.from_start) to { playEpisode(e, ask = false, restart = true) } }
+            else options += tr(R.string.play) to { playEpisode(e) }
             AlertDialog.Builder(this).setTitle(name).setItems(options.map { it.first }.toTypedArray()) { _, n -> options[n].second() }.show().ignoreHeldOk()
             return
         }
         fun text(line: String, plot: String) = listOf(line, plot).filter { it.isNotEmpty() }.joinToString("\n\n")
-        val b = AlertDialog.Builder(this).setTitle(name).setMessage(text(e.line, e.plot.ifEmpty { if (ask) "Wczytuję opis…" else "Brak opisu." }))
-        if (resume) b.setPositiveButton("Wznów od ${Seek.time(e.pos)}") { _, _ -> playEpisode(e, ask = false) }.setNegativeButton("Od początku") { _, _ -> playEpisode(e, ask = false, restart = true) }
-        else b.setPositiveButton("Odtwórz") { _, _ -> playEpisode(e) }
+        val b = AlertDialog.Builder(this).setTitle(name).setMessage(text(e.line, e.plot.ifEmpty { if (ask) tr(R.string.description_loading) else tr(R.string.description_none) }))
+        if (resume) b.setPositiveButton(tr(R.string.resume_from, Seek.time(e.pos))) { _, _ -> playEpisode(e, ask = false) }.setNegativeButton(tr(R.string.from_start)) { _, _ -> playEpisode(e, ask = false, restart = true) }
+        else b.setPositiveButton(tr(R.string.play)) { _, _ -> playEpisode(e) }
         val d = b.show()
         d.ignoreHeldOk()
         // By itself the window selects the text, and OK would do nothing.
@@ -297,7 +299,7 @@ class DetailActivity : Activity() {
         val count = SeasonsView.count(details?.episodes.orEmpty().filter { it.season == e.season })
         app.net {
             val more = try { app.tmdb.episode(number, e.season, e.number, count) } catch (x: java.io.IOException) { null }
-            app.ui { if (d.isShowing) d.setMessage(text(e.line.ifEmpty { more?.second.orEmpty() }, e.plot.ifEmpty { more?.first.orEmpty() }.ifEmpty { "Brak opisu." })) }
+            app.ui { if (d.isShowing) d.setMessage(text(e.line.ifEmpty { more?.second.orEmpty() }, e.plot.ifEmpty { more?.first.orEmpty() }.ifEmpty { tr(R.string.description_none) })) }
         }
     }
 

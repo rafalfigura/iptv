@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.widget.Toast
 import pl.szybkatv.App
+import pl.szybkatv.R
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Showing
@@ -23,6 +24,7 @@ import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Vpn
 import pl.szybkatv.data.Xtream
+import pl.szybkatv.tr
 
 /** The one place playback starts from. */
 object Play {
@@ -39,7 +41,7 @@ object Play {
      * and finally for the same thing on another account that is switched on.
      */
     fun fetch(app: App, i: Item, others: Boolean = true): Fetched {
-        val source = app.db.source(i.source) ?: return Fetched(i, null, "Tego konta już nie ma.")
+        val source = app.db.source(i.source) ?: return Fetched(i, null, tr(R.string.account_gone_dot))
         if (!source.xtream) return Fetched(i, carried(i, Details("", "", if (i.kind == Kind.SERIES) app.db.episodes(i.id) else emptyList())))
         val key = key(i, source)
         var why = ""
@@ -54,12 +56,12 @@ object Play {
         } catch (e: Exception) {
             android.util.Log.i("SzybkaTV", "Odcinki, konto ${source.id}, próba $attempt: ${pl.szybkatv.data.Health.why(e)}")
             why = reason(source.name, e)
-            app.errors.add(if (i.kind == Kind.SERIES) Errors.Area.EPISODES else Errors.Area.ACCOUNT, if (i.kind == Kind.SERIES) "Nie udało się pobrać odcinków" else "Nie udało się pobrać opisu", e, source.name, i.name,
+            app.errors.add(if (i.kind == Kind.SERIES) Errors.Area.EPISODES else Errors.Area.ACCOUNT, if (i.kind == Kind.SERIES) tr(R.string.episodes_failed) else tr(R.string.description_failed), e, source.name, i.name,
                 ms = android.os.SystemClock.elapsedRealtime() - from, attempt = attempt)
             if (attempt == 2 || !again(e)) break
             Thread.sleep(PAUSE)
         }
-        saved(app, i)?.let { return Fetched(i, it.details, "$why Pokazuję listę odcinków zapisaną wcześniej.") }
+        saved(app, i)?.let { return Fetched(i, it.details, tr(R.string.episodes_stored, why)) }
         if (others) for (o in app.db.versions(i.id)) {
             val other = app.db.item(o)?.takeIf { it.source != i.source } ?: continue
             fetch(app, other, others = false).let { if (it.details?.episodes?.isNotEmpty() == true || it.details != null && i.kind != Kind.SERIES) return it }
@@ -94,13 +96,13 @@ object Play {
 
     /** Without the server address. */
     fun reason(account: String, e: Exception): String = when {
-        e is Vpn.Blocked -> "Surfshark nie jest połączony."
-        e is Halted -> "Konto „$account” jest zajęte przez odtwarzanie."
-        e is HttpError && Account.limitCode(e.code) -> "Konto „$account” jest zajęte przez inne połączenie."
-        e is HttpError && Account.refusal(e.code) -> "Serwer konta „$account” odmówił dostępu (kod ${e.code})."
-        e is HttpError -> "Serwer konta „$account” odpowiedział kodem ${e.code}."
-        e is org.json.JSONException -> "Serwer konta „$account” odpowiedział błędnie."
-        else -> "Serwer konta „$account” nie odpowiada."
+        e is Vpn.Blocked -> tr(R.string.vpn_not_connected)
+        e is Halted -> tr(R.string.acc_playing, account)
+        e is HttpError && Account.limitCode(e.code) -> tr(R.string.acc_other_connection, account)
+        e is HttpError && Account.refusal(e.code) -> tr(R.string.acc_refused, account, e.code)
+        e is HttpError -> tr(R.string.acc_code, account, e.code)
+        e is org.json.JSONException -> tr(R.string.acc_wrong, account)
+        else -> tr(R.string.acc_silent, account)
     }
 
     /**
@@ -117,7 +119,7 @@ object Play {
     }
 
     fun queue(show: Item, all: List<Episode>) = all.map {
-        Playable("${show.name} · S${it.season} O${it.number}",
+        Playable("${show.name} · " + pl.szybkatv.core.EpisodeText.shown("S${it.season} O${it.number}"),
             it.url, it.key, it.userAgent, it.referer, parentKey = show.key, episode = "S${it.season} O${it.number}", show = show, part = it)
     }
 
@@ -153,12 +155,12 @@ object Play {
             val got = try {
                 val show = app.db.item(app.db.continued(i.id)) ?: i
                 ready(app, show) ?: run {
-                    app.ui { if (!activity.isDestroyed) Toast.makeText(activity, "Wczytuję odcinki…", Toast.LENGTH_SHORT).show() }
+                    app.ui { if (!activity.isDestroyed) Toast.makeText(activity, tr(R.string.episodes_loading), Toast.LENGTH_SHORT).show() }
                     fetch(app, show)
                 }
             } catch (e: Exception) {
                 // Otherwise OK on this series would do nothing until the app is restarted.
-                app.ui { loading = 0; if (!activity.isDestroyed) Toast.makeText(activity, "Nie udało się wczytać odcinków", Toast.LENGTH_LONG).show() }
+                app.ui { loading = 0; if (!activity.isDestroyed) Toast.makeText(activity, tr(R.string.episodes_not_loaded), Toast.LENGTH_LONG).show() }
                 throw e
             }
             val show = got.show
@@ -167,9 +169,9 @@ object Play {
             app.ui {
                 loading = 0
                 if (activity.isDestroyed) return@ui
-                if (all == null) AlertDialog.Builder(activity).setTitle("Nie udało się pobrać odcinków").setMessage(got.why)
-                    .setPositiveButton("Spróbuj ponownie") { _, _ -> click(activity, i, live, ask) }.setNegativeButton("Zamknij", null).show()
-                else if (e == null) Toast.makeText(activity, "Ten serial nie ma jeszcze odcinków", Toast.LENGTH_LONG).show()
+                if (all == null) AlertDialog.Builder(activity).setTitle(tr(R.string.episodes_failed)).setMessage(got.why)
+                    .setPositiveButton(tr(R.string.try_again)) { _, _ -> click(activity, i, live, ask) }.setNegativeButton(tr(R.string.close), null).show()
+                else if (e == null) Toast.makeText(activity, tr(R.string.episodes_none), Toast.LENGTH_LONG).show()
                 else { PlayQueue.vod(queue(show, all), all.indexOf(e), ask = ask); open(activity) }
             }
         }
@@ -177,22 +179,22 @@ object Play {
 
     // --- one set of actions for menus, the search panel and the guide: the same thing has the same name everywhere ---
 
-    fun startName(i: Item) = if (i.kind == Kind.LIVE) "Oglądaj" else if (Seek.canResume(i.pos, i.dur)) "Wznów" else "Odtwórz"
-    fun detailsName(i: Item) = if (i.kind == Kind.SERIES) "Szczegóły i odcinki" else "Szczegóły"
-    const val GUIDE = "Program TV"
-    const val DAY = "Program dnia"
-    const val TUNE = "Włącz kanał teraz"
-    const val FROM_LIST = "Obejrzyj z listy"
+    fun startName(i: Item) = if (i.kind == Kind.LIVE) tr(R.string.watch) else if (Seek.canResume(i.pos, i.dur)) tr(R.string.resume) else tr(R.string.play)
+    fun detailsName(i: Item) = if (i.kind == Kind.SERIES) tr(R.string.details_episodes) else tr(R.string.details)
+    val GUIDE get() = tr(R.string.tv_guide)
+    val DAY get() = tr(R.string.day_guide)
+    val TUNE get() = tr(R.string.tune)
+    val FROM_LIST get() = tr(R.string.from_list)
 
     fun openDetails(activity: Activity, i: Item) = activity.startActivity(Intent(activity, DetailActivity::class.java).putExtra("id", i.id))
 
     /** Adding to favourites or removing from them; [changed] gets the item in its new state. */
-    fun favourite(app: App, i: Item, changed: (Item?) -> Unit): Pair<String, () -> Unit> = (if (i.fav) "Usuń z ulubionych" else "Dodaj do ulubionych") to {
+    fun favourite(app: App, i: Item, changed: (Item?) -> Unit): Pair<String, () -> Unit> = (if (i.fav) tr(R.string.fav_remove) else tr(R.string.fav_add)) to {
         app.write { app.db.setFavourite(i.key, !i.fav); val new = app.db.item(i.id); app.ui { said(app, !i.fav); changed(new) } }
     }
 
     /** The same for "To watch". */
-    fun later(app: App, i: Item, changed: (Item?) -> Unit): Pair<String, () -> Unit> = (if (i.watch) "Usuń z do obejrzenia" else "Dodaj do obejrzenia") to {
+    fun later(app: App, i: Item, changed: (Item?) -> Unit): Pair<String, () -> Unit> = (if (i.watch) tr(R.string.watch_remove) else tr(R.string.watch_add)) to {
         app.write { app.db.setWatch(i.key, !i.watch); val new = app.db.item(i.id); app.ui { saidWatch(app, !i.watch); changed(new) } }
     }
 
@@ -213,7 +215,7 @@ object Play {
                 val options = ArrayList<Pair<String, () -> Unit>>()
                 val star = favourite(app, item, changed)
                 val wait = if (item.kind == Kind.LIVE) null else later(app, item, changed)
-                val drop: Pair<String, () -> Unit> = "Usuń z ostatnio odtwarzanych" to {
+                val drop: Pair<String, () -> Unit> = tr(R.string.recent_remove) to {
                     forget(app, item) { if (forgotten != null) forgotten() else app.read { val new = app.db.item(item.id); app.ui { changed(new) } } }
                 }
                 val first = favourites && item.fav
@@ -227,8 +229,8 @@ object Play {
                 if (item.kind == Kind.LIVE) { if (guide) options += GUIDE to { GuideActivity.open(activity, item.id) }; if (!first) options += star; options += DAY to { schedule(activity, item, live) } }
                 else { options += detailsName(item) to { openDetails(activity, item) }; if (!first) options += star; if (!firstLater) options += wait!! }
                 if (forgotten == null && played) options += drop
-                if (cat != null) options += "Ukryj kategorię „${cat.name}”" to {
-                    app.write { app.db.hideCategory(cat.id); app.ui { Toast.makeText(activity, "Ukryta. Przywrócisz ją w „Wszystkie kategorie”.", Toast.LENGTH_LONG).show(); changed(null) } }
+                if (cat != null) options += tr(R.string.category_hide, cat.name) to {
+                    app.write { app.db.hideCategory(cat.id); app.ui { Toast.makeText(activity, tr(R.string.category_hidden), Toast.LENGTH_LONG).show(); changed(null) } }
                 }
                 options += end
                 AlertDialog.Builder(activity).setTitle(item.name).setItems(options.map { it.first }.toTypedArray()) { _, n -> options[n].second() }.show().ignoreHeldOk()
@@ -236,9 +238,9 @@ object Play {
         }
     }
 
-    fun said(app: App, fav: Boolean) = Toast.makeText(app, if (fav) "Dodano do ulubionych" else "Usunięto z ulubionych", Toast.LENGTH_SHORT).show()
+    fun said(app: App, fav: Boolean) = Toast.makeText(app, if (fav) tr(R.string.fav_added) else tr(R.string.fav_removed), Toast.LENGTH_SHORT).show()
 
-    fun saidWatch(app: App, on: Boolean) = Toast.makeText(app, if (on) "Dodano do obejrzenia" else "Usunięto z do obejrzenia", Toast.LENGTH_SHORT).show()
+    fun saidWatch(app: App, on: Boolean) = Toast.makeText(app, if (on) tr(R.string.watch_added) else tr(R.string.watch_removed), Toast.LENGTH_SHORT).show()
 
     /** "Usuń z ostatnio odtwarzanych". */
     fun forget(app: App, i: Item, done: () -> Unit) = app.write {
@@ -258,7 +260,7 @@ object Play {
             app.ui {
                 if (activity.isFinishing) return@ui
                 val b = AlertDialog.Builder(activity).setTitle(item.name)
-                if (list.isEmpty()) b.setMessage("Nie ma programu dla tego kanału.")
+                if (list.isEmpty()) b.setMessage(tr(R.string.channel_no_guide))
                 else b.setItems(list.map { "${hour(it.start)}  ${it.title}" }.toTypedArray()) { _, n -> programme(activity, item, list[n], live) }
                 b.show()
             }
@@ -269,8 +271,8 @@ object Play {
     fun programme(activity: Activity, item: Item, p: Programme, live: List<Long>, changed: () -> Unit = {}) {
         val now = System.currentTimeMillis()
         val b = AlertDialog.Builder(activity).setTitle(p.title)
-            .setMessage("${Airings.day(p.start, now).replaceFirstChar { it.uppercase() }}, ${hours(p)}  ·  ${item.name}\n\n${p.text.ifEmpty { "Brak opisu." }}")
-        if (p.start <= now) b.setPositiveButton(if (now < p.end) "Oglądaj" else TUNE) { _, _ -> click(activity, item, live) }
+            .setMessage("${Airings.day(p.start, now).replaceFirstChar { it.uppercase() }}, ${hours(p)}  ·  ${item.name}\n\n${p.text.ifEmpty { tr(R.string.description_none) }}")
+        if (p.start <= now) b.setPositiveButton(if (now < p.end) tr(R.string.watch) else TUNE) { _, _ -> click(activity, item, live) }
         // Turning the channel on is rarely what a future broadcast is chosen for.
         else reminder(activity, item.key, item.name, p.title, p.start, p.end, changed).let { (name, act) -> b.setPositiveButton(name) { _, _ -> act() }.setNegativeButton(TUNE) { _, _ -> click(activity, item, live) } }
         b.show().ignoreHeldOk()
@@ -280,21 +282,21 @@ object Play {
     fun reminder(activity: Activity, key: String, channel: String, title: String, start: Long, stop: Long, changed: () -> Unit = {}): Pair<String, () -> Unit> {
         val all = activity.app.reminders
         val on = all.has(key, start)
-        return (if (on) "Usuń przypomnienie" else "Przypomnij") to {
+        return (if (on) tr(R.string.reminder_remove) else tr(R.string.remind)) to {
             if (on) all.remove(Reminder(key, channel, title, start, stop, start).id) else all.add(key, channel, title, start, stop)
-            Toast.makeText(activity, if (on) "Usunięto przypomnienie" else if (start - System.currentTimeMillis() > Reminding.LEAD) "Przypomnę 2 min przed początkiem" else "Przypomnę na początku", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, if (on) tr(R.string.reminder_removed) else if (start - System.currentTimeMillis() > Reminding.LEAD) tr(R.string.remind_before) else tr(R.string.remind_at_start), Toast.LENGTH_SHORT).show()
             changed()
             if (!on) Overlay.explain(activity)
         }
     }
 
-    fun kindOf(a: Airing) = when (a.kind) { Kind.MOVIE -> "Film"; Kind.SERIES -> "Serial"; else -> "" }
+    fun kindOf(a: Airing) = when (a.kind) { Kind.MOVIE -> tr(R.string.movie); Kind.SERIES -> tr(R.string.series_one); else -> "" }
 
     /** Other broadcasts of the same title than [but], one per line. */
     fun others(a: Airing, but: Showing, now: Long, limit: Int = 4): String {
         val rest = a.showings.filter { it !== but && it.stop > now }
         val lines = rest.take(limit).map { "${Airings.time(it, now)}  ${it.channel}" }
-        return if (rest.isEmpty()) "" else (listOf("Także:") + lines + (if (rest.size > limit) listOf("i jeszcze ${rest.size - limit}") else emptyList())).joinToString("\n")
+        return if (rest.isEmpty()) "" else (listOf(tr(R.string.also)) + lines + (if (rest.size > limit) listOf(tr(R.string.and_more, rest.size - limit)) else emptyList())).joinToString("\n")
     }
 
     fun channel(activity: Activity, s: Showing) {
@@ -312,7 +314,7 @@ object Play {
     fun airing(activity: Activity, a: Airing, ask: Boolean = false) {
         val app = activity.app
         val now = System.currentTimeMillis()
-        val s = a.next(now) ?: return Toast.makeText(activity, "Ta audycja już się skończyła", Toast.LENGTH_SHORT).show()
+        val s = a.next(now) ?: return Toast.makeText(activity, tr(R.string.programme_over), Toast.LENGTH_SHORT).show()
         if (s.on(now) && !ask) return channel(activity, s)
         app.search {
             val text = app.guide.text(s)
@@ -322,9 +324,9 @@ object Play {
                 if (activity.isFinishing) return@ui
                 val rest = others(a, s, now, 8)
                 val b = AlertDialog.Builder(activity).setTitle(a.title)
-                    .setMessage(listOf(listOf(if (s.on(now)) Airings.time(s, now) else "${Airings.time(s, now)}–${Airings.hour(s.stop)}", s.channel, kindOf(a), if (a.year > 0) "${a.year}" else "").filter { it.isNotEmpty() }.joinToString("  ·  "), text.ifEmpty { "Brak opisu." }, rest).filter { it.isNotEmpty() }.joinToString("\n\n"))
-                    .setNeutralButton("Pokaż w programie TV") { _, _ -> GuideActivity.open(activity, s.item, s.start) }
-                if (s.on(now) || tv == null) b.setPositiveButton(if (s.on(now)) "Oglądaj" else TUNE) { _, _ -> channel(activity, s) }
+                    .setMessage(listOf(listOf(if (s.on(now)) Airings.time(s, now) else "${Airings.time(s, now)}–${Airings.hour(s.stop)}", s.channel, kindOf(a), if (a.year > 0) "${a.year}" else "").filter { it.isNotEmpty() }.joinToString("  ·  "), text.ifEmpty { tr(R.string.description_none) }, rest).filter { it.isNotEmpty() }.joinToString("\n\n"))
+                    .setNeutralButton(tr(R.string.show_in_guide)) { _, _ -> GuideActivity.open(activity, s.item, s.start) }
+                if (s.on(now) || tv == null) b.setPositiveButton(if (s.on(now)) tr(R.string.watch) else TUNE) { _, _ -> channel(activity, s) }
                 else reminder(activity, tv.key, s.channel, a.title, s.start, s.stop).let { (name, act) -> b.setPositiveButton(name) { _, _ -> act() }.setNegativeButton(TUNE) { _, _ -> channel(activity, s) } }
                 if (have != null) b.setNegativeButton(FROM_LIST) { _, _ -> click(activity, have) }
                 b.show().ignoreHeldOk()
@@ -335,7 +337,7 @@ object Play {
     /** A random item from [ids]; when it does not play, the player reaches for another, at most three altogether. */
     fun random(activity: Activity, ids: LongArray, live: LongArray) {
         val app = activity.application as App
-        if (ids.isEmpty()) return Toast.makeText(activity, "Nie ma z czego losować", Toast.LENGTH_SHORT).show()
+        if (ids.isEmpty()) return Toast.makeText(activity, tr(R.string.draw_empty), Toast.LENGTH_SHORT).show()
         val picks = LinkedHashSet<Long>()
         repeat(20) { if (picks.size < 3) picks += ids.random() }
         PlayQueue.spare = picks.toMutableList()
@@ -344,7 +346,7 @@ object Play {
             val ok = nextSpare(app)
             app.ui {
                 if (activity.isDestroyed) return@ui
-                if (ok) open(activity) else Toast.makeText(activity, "Nie udało się nic wylosować", Toast.LENGTH_SHORT).show()
+                if (ok) open(activity) else Toast.makeText(activity, tr(R.string.draw_failed), Toast.LENGTH_SHORT).show()
             }
         }
     }

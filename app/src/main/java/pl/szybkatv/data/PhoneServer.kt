@@ -16,6 +16,8 @@ import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 /** The TV's address in the home network and the length of its mask. */
 class HomeNet(val address: InetAddress, private val prefix: Int) {
@@ -181,7 +183,7 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
         val inside = inside(r.headers).also { if (it && "x-poll" !in r.headers) synchronized(this) { touched = now() } }
         if (!inside) return if (r.method != "GET") send(s, 403, "") else {
             val typed = r.path.removePrefix("/p/").takeIf { r.path.startsWith("/p/") && Regex("[0-9a-f]{1,64}").matches(it) }.orEmpty()
-            send(s, 200, site.door(if (joined) "" else typed, if (joined) "Inny telefon jest już połączony. Na telewizorze wybierz „Nowy kod”." else ""))
+            send(s, 200, site.door(if (joined) "" else typed, if (joined) tr(R.string.phone_taken) else ""))
         }
         val t = synchronized(this) { token }
         if (r.method == "GET") site.download(r.path)?.let { (name, text) -> return send(s, 200, text, if (name.endsWith(".json")) "application/json" else "text/plain", "Content-Disposition: attachment; filename=\"$name\"\r\n") }
@@ -203,7 +205,7 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
         var fresh = ""
         val message = synchronized(this) {
             when {
-                session.isNotEmpty() -> "Inny telefon jest już połączony. Na telewizorze wybierz „Nowy kod”."
+                session.isNotEmpty() -> tr(R.string.phone_taken)
                 code.isNotEmpty() && (same(typed, code) || same(scanned, secret)) -> {
                     session = key(); token = key(); fresh = session
                     // The code and the secret work only once.
@@ -212,7 +214,7 @@ class PhoneServer(private val net: HomeNet, private val site: Site, private val 
                 }
                 else -> {
                     wrongAll++
-                    if (++wrong >= TRIES) { renew(); "Za dużo prób. Na telewizorze jest nowy kod." } else "Zły kod. Sprawdź cyfry na telewizorze."
+                    if (++wrong >= TRIES) { renew(); tr(R.string.phone_many_tries) } else tr(R.string.phone_wrong_code)
                 }
             }
         }

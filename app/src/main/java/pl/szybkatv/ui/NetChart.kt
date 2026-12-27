@@ -9,11 +9,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.TextView
+import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Judge
 import pl.szybkatv.core.Traffic
 import pl.szybkatv.data.Errors
 import pl.szybkatv.data.Monitor
+import pl.szybkatv.tr
 
 /** The last half an hour with the server: response times above, download speed below, on the same axis of time. Breaks go across both. */
 class NetChart(context: Context) : View(context) {
@@ -31,7 +33,7 @@ class NetChart(context: Context) : View(context) {
     override fun onDraw(c: Canvas) {
         val s = shot ?: return
         val left = 58 * d; val right = width - 12 * d
-        if (s.empty) { ink.color = DIM; c.drawText("Przez ostatnie 30 minut nic nie było pobierane.", 4 * d, height / 2f, ink); return }
+        if (s.empty) { ink.color = DIM; c.drawText(tr(R.string.net_nothing), 4 * d, height / 2f, ink); return }
         val text = ink.textSize
         val foot = height - text * 1.5f - 8 * d // the legend
         val base = foot - text * 1.6f // the bottom of the lower plot, above the hours
@@ -53,7 +55,7 @@ class NetChart(context: Context) : View(context) {
 
         val good = s.requests.filter { !it.bad && it.wait >= 0 && it.at >= s.from }
         val most = Traffic.top((good.maxOfOrNull { it.wait } ?: 0L).toDouble(), 200.0)
-        axis(c, "Czas odpowiedzi serwera, ms", left, right, top1, end1, "${most.toLong()}")
+        axis(c, tr(R.string.net_answer_axis), left, right, top1, end1, "${most.toLong()}")
         fill.color = LINE
         for (r in good) c.drawCircle(x(r.at), end1 - (r.wait / most).toFloat() * each, 4 * d, fill)
         stroke.color = SERVER
@@ -61,7 +63,7 @@ class NetChart(context: Context) : View(context) {
         for (r in s.requests) { val t = if (r.wait >= 0 && r.error.isNotEmpty()) r.end else r.at; if (!r.bad || t < s.from) continue; val a = x(t); val y = top1 + 6 * d; val z = 4 * d; c.drawLine(a - z, y - z, a + z, y + z, stroke); c.drawLine(a - z, y + z, a + z, y - z, stroke) }
 
         val fast = Traffic.top(s.speed.maxOrNull() ?: 0.0, 5.0)
-        axis(c, "Pobieranie, Mb/s", left, right, top2, end2, "${fast.toLong()}")
+        axis(c, tr(R.string.net_speed_axis), left, right, top2, end2, "${fast.toLong()}")
         line.reset(); area.reset()
         val from = s.end - Traffic.COUNT * Traffic.STEP
         s.speed.forEachIndexed { i, v ->
@@ -76,15 +78,15 @@ class NetChart(context: Context) : View(context) {
 
         ink.color = DIM
         for (n in 0..3) {
-            val t = s.from + n * Traffic.SPAN / 3; val h = if (n == 3) "teraz" else hour(t); val w = ink.measureText(h)
+            val t = s.from + n * Traffic.SPAN / 3; val h = if (n == 3) tr(R.string.now_low) else hour(t); val w = ink.measureText(h)
             c.drawText(h, (x(t) - w / 2).coerceIn(left, right - w), base + text * 1.3f, ink)
         }
         var at = left; val y = height - 4 * d
         fun word(t: String) { ink.color = DIM; c.drawText(t, at, y, ink); at += ink.measureText(t) + 16 * d }
-        fill.color = LINE; c.drawCircle(at + 4 * d, y - text * 0.35f, 4 * d, fill); at += 13 * d; word("odpowiedź")
+        fill.color = LINE; c.drawCircle(at + 4 * d, y - text * 0.35f, 4 * d, fill); at += 13 * d; word(tr(R.string.net_answer))
         val z = 4 * d; val m = y - text * 0.35f; stroke.color = SERVER
-        c.drawLine(at, m - z, at + 2 * z, m + z, stroke); c.drawLine(at, m + z, at + 2 * z, m - z, stroke); at += 13 * d; word("błąd")
-        for ((b, t) in listOf(Blame.SERVER to "S  przerwa: serwer", Blame.INTERNET to "I  przerwa: internet", Blame.UNKNOWN to "?  inna")) {
+        c.drawLine(at, m - z, at + 2 * z, m + z, stroke); c.drawLine(at, m + z, at + 2 * z, m - z, stroke); at += 13 * d; word(tr(R.string.net_error))
+        for ((b, t) in listOf(Blame.SERVER to tr(R.string.net_break_server), Blame.INTERNET to tr(R.string.net_break_internet), Blame.UNKNOWN to tr(R.string.net_break_other))) {
             fill.color = color(b); c.drawRect(at, y - text * 0.8f, at + 9 * d, y, fill); at += 14 * d; word(t)
         }
     }
@@ -106,9 +108,9 @@ class NetChart(context: Context) : View(context) {
         private fun letter(b: Blame) = when (b) { Blame.SERVER -> "S"; Blame.INTERNET -> "I"; else -> "?" }
 
         /** The same in words. */
-        fun describe(s: Traffic.Shot, m: List<Monitor.Mark>): String = if (s.empty) "Przez ostatnie 30 minut nic nie było pobierane." else listOf(
-            if (s.typical < 0) "" else "Serwer zwykle odpowiada po ${s.typical} ms", "pobieranie ${Judge.number(s.current)} Mb/s", "zapytania: ${s.requests.size}, nieudane: ${s.failed}",
-            if (m.isEmpty()) "bez przerw" else "przerwy: ${Blame.count(m.map { it.blame })}").filter { it.isNotEmpty() }.joinToString("  ·  ")
+        fun describe(s: Traffic.Shot, m: List<Monitor.Mark>): String = if (s.empty) tr(R.string.net_nothing) else listOf(
+            if (s.typical < 0) "" else tr(R.string.net_typical, s.typical), tr(R.string.net_speed, Judge.number(s.current)), tr(R.string.net_requests, s.requests.size, s.failed),
+            if (m.isEmpty()) tr(R.string.mon_no_breaks) else tr(R.string.mon_breaks, Blame.count(m.map { it.blame }))).filter { it.isNotEmpty() }.joinToString("  ·  ")
     }
 }
 
@@ -143,7 +145,7 @@ class NetPanel(private val a: Activity) {
         dialog.setContentView(a.column().apply {
             background = a.box(PANEL, 9)
             setPadding(a.dp(18), a.dp(14), a.dp(18), a.dp(10))
-            addView(a.label("Połączenie z serwerem, ostatnie 30 minut", 16f, bold = true))
+            addView(a.label(tr(R.string.net_title), 16f, bold = true))
             addView(summary, params(MATCH, WRAP, top = a.dp(2), bottom = a.dp(6)))
             addView(chart, params(MATCH, a.dp(250)))
             addView(list, params(MATCH, 0, 1f, top = a.dp(6)))
@@ -170,17 +172,17 @@ class NetPanel(private val a: Activity) {
     }
 
     private fun details(r: Traffic.Request) {
-        val text = "Zapytanie\n${r.asked}\n\nOdpowiedź\n" + listOf(if (r.answer.isNotEmpty()) r.answer else if (r.end == 0L) "jeszcze nie przyszła" else "nie przyszła", response(r), data(r), r.steps, if (r.error.isEmpty()) "" else "błąd: ${r.error}", r.why).filter { it.isNotEmpty() }.joinToString("\n")
+        val text = tr(R.string.net_request, r.asked) + listOf(if (r.answer.isNotEmpty()) r.answer else if (r.end == 0L) tr(R.string.net_not_yet) else tr(R.string.did_not_come), response(r), data(r), r.steps, if (r.error.isEmpty()) "" else tr(R.string.err_error, r.error), r.why).filter { it.isNotEmpty() }.joinToString("\n")
         a.app.errors.clean(text) { if (!a.isFinishing && dialog.isShowing) Dialogs.long(a, "${Errors.stamp(r.at)}  ${r.what}", it) }
     }
 
     companion object {
         fun response(r: Traffic.Request) = when {
-            r.wait >= 0 -> "kod ${r.code} po ${r.wait} ms" + if (r.error.isEmpty()) "" else ", potem przerwane"
-            r.error.isNotEmpty() -> "brak odpowiedzi"
-            r.stopped -> "zatrzymane przez aplikację"
-            else -> "czeka na odpowiedź"
+            r.wait >= 0 -> tr(R.string.net_code, r.code, r.wait) + if (r.error.isEmpty()) "" else tr(R.string.net_then_cut)
+            r.error.isNotEmpty() -> tr(R.string.net_no_response)
+            r.stopped -> tr(R.string.net_stopped)
+            else -> tr(R.string.net_waiting)
         }
-        fun data(r: Traffic.Request) = if (r.wait < 0) "" else "${Traffic.size(r.bytes)} w ${Judge.time((if (r.end > 0) r.end else System.currentTimeMillis()) - r.at)}" + if (r.end == 0L) ", trwa" else ""
+        fun data(r: Traffic.Request) = if (r.wait < 0) "" else tr(R.string.net_size_in, Traffic.size(r.bytes), Judge.time((if (r.end > 0) r.end else System.currentTimeMillis()) - r.at)) + if (r.end == 0L) tr(R.string.net_going) else ""
     }
 }

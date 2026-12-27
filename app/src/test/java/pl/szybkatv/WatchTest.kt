@@ -12,7 +12,7 @@ import java.io.File
 
 /** "To watch": adding, the row's place, a playlist refresh and disappearing after watching. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class WatchTest {
     private val context = RuntimeEnvironment.getApplication()
     private val db = Db(context)

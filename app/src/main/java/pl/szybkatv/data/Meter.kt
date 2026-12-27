@@ -10,6 +10,7 @@ import okhttp3.ResponseBody
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
+import pl.szybkatv.R
 import pl.szybkatv.core.Traffic
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -20,6 +21,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import pl.szybkatv.tr
 
 /** How long each step of the player's last connection took. Written by the loading threads. */
 class Steps : EventListener() {
@@ -42,10 +44,10 @@ class Steps : EventListener() {
     /** One line for the technical details; empty before the first connection. */
     fun text(): String {
         if (dnsFrom == 0L && connectFrom == 0L) return ""
-        val steps = arrayListOf("DNS " + if (dns >= 0) "$dns ms" else "bez odpowiedzi")
-        if (connectFrom > 0) steps += "połączenie " + if (connect >= 0) "po $connect ms" else "nieudane"
-        if (askedAt > 0) steps += "odpowiedź " + if (answer >= 0) "po $answer ms" else "nie przyszła"
-        return "serwer: " + steps.joinToString(", ")
+        val steps = arrayListOf("DNS " + if (dns >= 0) "$dns ms" else tr(R.string.no_answer))
+        if (connectFrom > 0) steps += tr(R.string.step_connect) + if (connect >= 0) tr(R.string.step_after, connect) else tr(R.string.step_failed)
+        if (askedAt > 0) steps += tr(R.string.step_answer) + if (answer >= 0) tr(R.string.step_after, answer) else tr(R.string.did_not_come)
+        return tr(R.string.step_server) + steps.joinToString(", ")
     }
 }
 
@@ -74,7 +76,7 @@ class Meter {
         val from = System.nanoTime()
         val r = watch(call, closed, one) { chain.proceed(q) }
         one.code = r.code; one.wait = (System.nanoTime() - from) / 1_000_000; one.steps = steps.text()
-        one.answer = "${r.protocol} ${r.code} ${r.message}".trim() + (if (r.priorResponse == null) "" else "\nserwer przekierował zapytanie") + HEADERS.mapNotNull { n -> r.header(n)?.let { "\n$n: ${it.take(200)}" } }.joinToString("")
+        one.answer = "${r.protocol} ${r.code} ${r.message}".trim() + (if (r.priorResponse == null) "" else tr(R.string.step_redirected)) + HEADERS.mapNotNull { n -> r.header(n)?.let { "\n$n: ${it.take(200)}" } }.joinToString("")
         if (r.code >= 400 && !call.isCanceled()) HttpError(r.code, 0).let { one.why = Causes.certain(it)?.why.orEmpty(); failed?.invoke(it) }
         val body = r.body
         if (body == null) { traffic.close(one); return@Interceptor r }

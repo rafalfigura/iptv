@@ -6,6 +6,7 @@ import okhttp3.ConnectionSpec
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.OkHttpClient
+import pl.szybkatv.R
 import pl.szybkatv.core.DnsPacket
 import java.io.DataInputStream
 import java.io.IOException
@@ -24,6 +25,7 @@ import java.net.UnknownHostException
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.SocketFactory
+import pl.szybkatv.tr
 
 /**
  * The app's only way to the network: sockets bound to the tunnel and its own DNS questions through the same kind of sockets.
@@ -55,7 +57,10 @@ class Tunnel(private val servers: List<InetSocketAddress>, private val sockets: 
         .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT))
         .build()
 
-    private fun check() { if (closed) throw Vpn.Blocked("Zablokowane: Surfshark nie jest połączony") }
+    private fun check() { if (closed) throw Vpn.Blocked(tr(R.string.vpn_blocked)) }
+
+    /** DNS answered that there is no such server. */
+    class Nameless : UnknownHostException(tr(R.string.no_such_server))
 
     /** Breaks everything that went through this tunnel. */
     fun close() {
@@ -68,7 +73,7 @@ class Tunnel(private val servers: List<InetSocketAddress>, private val sockets: 
     fun resolve(host: String): List<InetAddress> {
         check()
         literal(host)?.let { return listOf(it) }
-        val name = try { IDN.toASCII(host).lowercase() } catch (e: IllegalArgumentException) { throw UnknownHostException("Zły adres serwera") }
+        val name = try { IDN.toASCII(host).lowercase() } catch (e: IllegalArgumentException) { throw UnknownHostException(tr(R.string.bad_server_address)) }
         known[name]?.takeIf { it.until > System.nanoTime() }?.let { return it.addresses }
         val question = DnsPacket.query(random.nextInt(1 shl 16), name)
         var missing = false
@@ -83,7 +88,7 @@ class Tunnel(private val servers: List<InetSocketAddress>, private val sockets: 
             if (a.code == 0 || a.code == 3) { missing = true; break@ask }
         }
         // Without the server name, because this text may go to the log.
-        throw UnknownHostException(if (missing) "Nie ma serwera o tej nazwie" else "DNS nie odpowiada")
+        throw if (missing) Nameless() else UnknownHostException(tr(R.string.dns_silent))
     }
 
     private fun udp(question: ByteArray, server: InetSocketAddress, wait: Int): DnsPacket.Answer = DatagramSocket().use { s ->
@@ -110,7 +115,7 @@ class Tunnel(private val servers: List<InetSocketAddress>, private val sockets: 
         val i = DataInputStream(s.getInputStream())
         val b = ByteArray(i.readUnsignedShort())
         i.readFully(b)
-        DnsPacket.answer(b, b.size, question)?.takeIf { !it.truncated } ?: throw IOException("Zła odpowiedź DNS")
+        DnsPacket.answer(b, b.size, question)?.takeIf { !it.truncated } ?: throw IOException(tr(R.string.dns_wrong))
     }
 
     companion object {
@@ -122,12 +127,12 @@ class Tunnel(private val servers: List<InetSocketAddress>, private val sockets: 
             if (':' in host) return InetAddress.getByName(host)
             if (!V4.matches(host)) return null
             val b = host.split('.').map { it.toInt() }
-            if (b.any { it > 255 }) throw UnknownHostException("Zły adres serwera")
+            if (b.any { it > 255 }) throw UnknownHostException(tr(R.string.bad_server_address))
             return InetAddress.getByAddress(ByteArray(4) { b[it].toByte() })
         }
 
         /** Connections that do not exist: when there is no tunnel, every attempt ends with a refusal. */
-        val none = Tunnel(emptyList(), SocketFactory.getDefault()) { throw Vpn.Blocked("Zablokowane: Surfshark nie jest połączony") }.apply { close() }
+        val none = Tunnel(emptyList(), SocketFactory.getDefault()) { throw Vpn.Blocked(tr(R.string.vpn_blocked)) }.apply { close() }
 
         /** A plain [URL.openConnection] goes around the tunnel, so it is refused in the whole process, libraries included. */
         fun forbidOthers() = try {
@@ -137,7 +142,7 @@ class Tunnel(private val servers: List<InetSocketAddress>, private val sockets: 
         }
 
         private object Refuse : URLStreamHandler() {
-            override fun openConnection(u: URL): URLConnection = throw Vpn.Blocked("Połączenie poza tunelem")
+            override fun openConnection(u: URL): URLConnection = throw Vpn.Blocked(tr(R.string.outside_tunnel))
             override fun openConnection(u: URL, p: Proxy): URLConnection = openConnection(u)
         }
     }

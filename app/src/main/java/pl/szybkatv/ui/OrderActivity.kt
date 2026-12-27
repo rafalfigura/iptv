@@ -11,11 +11,13 @@ import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
+import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.RowOrder
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Query
 import pl.szybkatv.data.RowEdit
+import pl.szybkatv.tr
 
 /** Arranging the home screen rows, separately for each type. Changes are saved on exit. */
 class OrderActivity : Activity() {
@@ -37,7 +39,7 @@ class OrderActivity : Activity() {
         wanted = intent.getStringExtra("key")
         tabs = TYPES.map { (k, name) -> button(name) { if (k != type) { save(); type = k; load() } } }
         order = button("") {
-            Dialogs.pick(this, "Kolejność rzędów: ${name(type)}", MODES, app.settings.rowMode(type)) { save(); app.settings.setRowMode(type, it); app.changed(); load() }
+            Dialogs.pick(this, tr(R.string.rows_order_type, name(type)), MODES, app.settings.rowMode(type)) { save(); app.settings.setRowMode(type, it); app.changed(); load() }
         }
         hint = label("", 13f, DIM)
         list = StableList(this).apply {
@@ -63,7 +65,7 @@ class OrderActivity : Activity() {
     private fun load(first: Boolean = false) {
         lifted = false
         tabs.forEachIndexed { n, v -> v.isActivated = TYPES[n].first == type }
-        order.text = "Kolejność: ${MODES[app.settings.rowMode(type)].lowercase()}"
+        order.text = tr(R.string.order_one, MODES[app.settings.rowMode(type)].lowercase())
         val t = type
         app.read {
             val found = RowEdit.list(app, t)
@@ -78,8 +80,8 @@ class OrderActivity : Activity() {
     }
 
     private fun refresh() {
-        hint.text = if (lifted) "Góra i dół przesuwają rząd, OK go odkłada. W lewo: na samą górę."
-        else "OK podnosi rząd. W lewo: na samą górę. W prawo: ukryj albo pokaż. Wstecz zapisuje."
+        hint.text = if (lifted) tr(R.string.order_lifted)
+        else tr(R.string.order_hint)
         hint.setTextColor(if (lifted) ACCENT else DIM)
         Adapter.notifyDataSetChanged()
     }
@@ -96,7 +98,7 @@ class OrderActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (down && e.repeatCount == 0) {
                 val name = rows[at].name
                 move(at, 0, follow = lifted)
-                if (!lifted) Toast.makeText(this, "$name: na samej górze", Toast.LENGTH_SHORT).show()
+                if (!lifted) Toast.makeText(this, tr(R.string.order_topped, name), Toast.LENGTH_SHORT).show()
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (down && e.repeatCount == 0) toggle(at)
             else -> return super.dispatchKeyEvent(e)
@@ -136,9 +138,9 @@ class OrderActivity : Activity() {
     override fun onPause() { save(); refresh(); super.onPause() }
 
     private fun reset() {
-        AlertDialog.Builder(this).setTitle("Przywrócić domyślną kolejność?").setMessage("Twoje ułożenie i przypięte rzędy (${name(type)}) znikną. Ukryte kategorie zostaną ukryte.")
-            .setPositiveButton("Przywróć") { _, _ -> moved = false; movedWatch = false; app.settings.resetRows(type); app.changed(); load(); list.setSelection(0) }
-            .setNegativeButton("Anuluj", null).show()
+        AlertDialog.Builder(this).setTitle(tr(R.string.order_reset_ask)).setMessage(tr(R.string.order_reset_note, name(type)))
+            .setPositiveButton(tr(R.string.restore)) { _, _ -> moved = false; movedWatch = false; app.settings.resetRows(type); app.changed(); load(); list.setSelection(0) }
+            .setNegativeButton(tr(R.string.cancel), null).show()
     }
 
     private val Adapter = object : BaseAdapter() {
@@ -152,11 +154,11 @@ class OrderActivity : Activity() {
             }
             val r = rows.getOrNull(position)
             val up = lifted && position == list.selectedItemPosition
-            (((v as ViewGroup).getChildAt(0) as ViewGroup).getChildAt(0) as TextView).run { text = r?.let { if (it.count > 0) "${it.name} (${it.count})" else it.name } ?: "Przywróć domyślną kolejność"; setTextColor(if (up) ACCENT else if (r?.hidden == true) 0xFF7D8798.toInt() else TEXT); pin(r != null && !moved && r.key in pins) }
+            (((v as ViewGroup).getChildAt(0) as ViewGroup).getChildAt(0) as TextView).run { text = r?.let { if (it.count > 0) "${it.name} (${it.count})" else it.name } ?: tr(R.string.order_reset); setTextColor(if (up) ACCENT else if (r?.hidden == true) 0xFF7D8798.toInt() else TEXT); pin(r != null && !moved && r.key in pins) }
             (v.getChildAt(1) as TextView).text = when {
                 r == null -> ""
-                up -> "przesuwasz"
-                else -> listOf(if (r.hidden) "ukryty" else "", when (r.category?.kind) { Kind.LIVE -> "TV"; Kind.MOVIE -> "filmy"; Kind.SERIES -> "seriale"; else -> "" })
+                up -> tr(R.string.moving)
+                else -> listOf(if (r.hidden) tr(R.string.hidden_row) else "", when (r.category?.kind) { Kind.LIVE -> "TV"; Kind.MOVIE -> tr(R.string.movies_low); Kind.SERIES -> tr(R.string.series_low); else -> "" })
                     .filter { it.isNotEmpty() }.joinToString("  ·  ")
             }
             return v
@@ -164,8 +166,8 @@ class OrderActivity : Activity() {
     }
 
     companion object {
-        val MODES = arrayOf("Najczęściej używane", "Alfabetycznie", "Jak u dostawcy", "Najnowsze treści", "Własna")
-        val TYPES = listOf(Query.ANY to "Wszystko", Kind.LIVE to "TV", Kind.MOVIE to "Filmy", Kind.SERIES to "Seriale")
+        val MODES get() = arrayOf(tr(R.string.mode_used), tr(R.string.sort_name), tr(R.string.mode_list), tr(R.string.mode_newest), tr(R.string.mode_own))
+        val TYPES get() = listOf(Query.ANY to tr(R.string.everything), Kind.LIVE to "TV", Kind.MOVIE to tr(R.string.movies), Kind.SERIES to tr(R.string.series_many))
         fun name(type: Int) = TYPES.first { it.first == type }.second
 
         fun open(a: Activity, type: Int, key: String? = null) = a.startActivity(Intent(a, OrderActivity::class.java).putExtra("type", type).putExtra("key", key))
@@ -174,10 +176,10 @@ class OrderActivity : Activity() {
         fun options(a: Activity, key: String, done: () -> Unit): List<Pair<String, () -> Unit>> {
             val s = a.app.settings
             val pinned = key in s.rowPins(s.type)
-            return listOf((if (pinned) "Odepnij rząd" else "Przypnij rząd na górze") to {
+            return listOf((if (pinned) tr(R.string.row_unpin) else tr(R.string.row_pin)) to {
                 RowEdit.pin(a.app, s.type, key); done()
-                Toast.makeText(a, if (pinned) "Rząd odpięty" else "Rząd przypięty na górze", Toast.LENGTH_SHORT).show()
-            }, "Ułóż rzędy" to { open(a, s.type, key) })
+                Toast.makeText(a, if (pinned) tr(R.string.row_unpinned) else tr(R.string.row_pinned), Toast.LENGTH_SHORT).show()
+            }, tr(R.string.arrange_rows) to { open(a, s.type, key) })
         }
     }
 }

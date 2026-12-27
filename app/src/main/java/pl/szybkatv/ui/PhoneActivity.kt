@@ -15,8 +15,10 @@ import android.widget.TextView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import pl.szybkatv.R
 import pl.szybkatv.data.HomeNet
 import pl.szybkatv.data.PhoneServer
+import pl.szybkatv.tr
 
 /** Settings from the phone: a QR code, an address and six digits. The server lives only while this screen is on top. */
 class PhoneActivity : Activity(), PhonePage.Tv {
@@ -38,21 +40,21 @@ class PhoneActivity : Activity(), PhonePage.Tv {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        qr = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Kod QR" }
+        qr = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = tr(R.string.qr_code) }
         address = label("", 20f, bold = true); code = label("", 34f, ACCENT, bold = true)
         state = label("", 16f, bold = true, lines = 2); last = label("", 14f, DIM, lines = 2); hint = label("", 14f, WAIT, lines = 4)
-        val again = button("Nowy kod") { begin() }
+        val again = button(tr(R.string.new_code)) { begin() }
         setContentView(row().apply {
             setBackgroundColor(BG); gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(48), dp(24), dp(48), dp(24))
             addView(qr, params(dp(300), dp(300), right = dp(40)))
             addView(column().apply {
-                addView(label("Ustawienia z telefonu", 24f, bold = true), params(MATCH, WRAP, bottom = dp(10)))
-                addView(label("Zeskanuj kod telefonem w tej samej sieci Wi-Fi. Możesz też wpisać adres w przeglądarce i podać cyfry:", 14f, DIM, lines = 3), params(MATCH, WRAP, bottom = dp(10)))
+                addView(label(tr(R.string.settings_phone), 24f, bold = true), params(MATCH, WRAP, bottom = dp(10)))
+                addView(label(tr(R.string.phone_scan), 14f, DIM, lines = 3), params(MATCH, WRAP, bottom = dp(10)))
                 addView(address, params(MATCH, WRAP)); addView(code, params(MATCH, WRAP, bottom = dp(10)))
                 addView(state, params(MATCH, WRAP)); addView(last, params(MATCH, WRAP, top = dp(4))); addView(hint, params(MATCH, WRAP, top = dp(6)))
-                addView(row().apply { addView(again, params(WRAP, WRAP, right = dp(8))); addView(button("Gotowe") { finish() }) }, params(MATCH, WRAP, top = dp(16)))
-                addView(label("Działa tylko przy otwartym tym ekranie i tylko w sieci domowej. Hasła i klucza nie da się z telefonu odczytać, można je tylko nadpisać.", 12f, DIM, lines = 3), params(MATCH, WRAP, top = dp(12)))
+                addView(row().apply { addView(again, params(WRAP, WRAP, right = dp(8))); addView(button(tr(R.string.done)) { finish() }) }, params(MATCH, WRAP, top = dp(16)))
+                addView(label(tr(R.string.phone_note), 12f, DIM, lines = 3), params(MATCH, WRAP, top = dp(12)))
             }, params(0, WRAP, 1f))
         })
         again.requestFocus()
@@ -94,10 +96,10 @@ class PhoneActivity : Activity(), PhonePage.Tv {
         if (link != drawn) { drawn = link; qr.setImageDrawable(if (link.isEmpty()) null else BitmapDrawable(resources, draw(link)).apply { paint.isFilterBitmap = false }) }
         address.text = if (waiting) s!!.address else ""
         code.text = if (waiting) s!!.code.chunked(3).joinToString(" ") else ""
-        state.text = when { s == null && !app.vpn.connected && app.vpn.state != pl.szybkatv.data.Vpn.State.NOT_INSTALLED -> "Strona czeka na sieć. Połącz Surfsharka, a kod wróci sam."
-            s == null -> "Telewizor nie jest w sieci domowej"; s.stopped -> "Czas minął albo było za dużo prób. Wybierz „Nowy kod”."; waiting -> "Czekam na telefon"; else -> "Telefon połączony" }
+        state.text = when { s == null && !app.vpn.connected && app.vpn.state != pl.szybkatv.data.Vpn.State.NOT_INSTALLED -> tr(R.string.phone_waits_net)
+            s == null -> tr(R.string.phone_no_home); s.stopped -> tr(R.string.phone_expired); waiting -> tr(R.string.phone_waiting); else -> tr(R.string.phone_connected) }
         hint.text = if (waiting && !s!!.seen && net?.let(app.vpn::hides) == true) BLOCKED else if (waiting && !s!!.seen && System.currentTimeMillis() - since > 60_000)
-            "Telefon się nie łączy? Sprawdź, czy jest w tym samym Wi-Fi co telewizor. Jeśli to nie pomaga, wpisz dane pilotem; krótki klucz API TMDB ma tylko 32 znaki." else ""
+            tr(R.string.phone_help) else ""
     }
 
     // ---------- Phone ----------
@@ -106,17 +108,17 @@ class PhoneActivity : Activity(), PhonePage.Tv {
         if (question?.isShowing == true || isFinishing || server == null) return false
         var answered = false
         question = AlertDialog.Builder(this).setTitle(q.title).setMessage(q.text)
-            .setPositiveButton(q.yes) { _, _ -> answered = true; yes() }.setNegativeButton("Anuluj") { d, _ -> d.cancel() }
+            .setPositiveButton(q.yes) { _, _ -> answered = true; yes() }.setNegativeButton(tr(R.string.cancel)) { d, _ -> d.cancel() }
             .setOnDismissListener { if (!answered) no() }.show()
         return true
     }
 
-    override fun changed(text: String) { last.text = "Z telefonu: $text" }
+    override fun changed(text: String) { last.text = tr(R.string.from_phone, text) }
     override fun install() = Install.start(this)
 
     companion object {
         private const val TARGET = "target"
-        const val BLOCKED = "Surfshark odcina teraz telewizor od sieci domowej, więc telefon nie otworzy strony. W Surfsharku wejdź w Ustawienia > Ustawienia VPN, włącz „Odkryj w sieci LAN” (Discover on LAN) i połącz ponownie."
+        val BLOCKED get() = tr(R.string.phone_blocked)
 
         fun open(a: Activity, target: String = "/") = a.startActivity(Intent(a, PhoneActivity::class.java).putExtra(TARGET, target))
 

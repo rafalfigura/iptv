@@ -1,12 +1,14 @@
 package pl.szybkatv.ui
 
 import pl.szybkatv.App
+import pl.szybkatv.R
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Xtream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.szybkatv.tr
 
 /** "Now" and "next" for a channel; asks the server only about the channel under the cursor. */
 object Epg {
@@ -28,7 +30,7 @@ object Epg {
     private fun ask(app: App, item: Item, done: (String) -> Unit) {
         app.net {
             val source = app.db.source(item.source)
-            val list = if (source?.xtream == true) try { Xtream.epg(source, item.url) } catch (e: Exception) { app.errors.add(pl.szybkatv.data.Errors.Area.GUIDE, "Nie udało się pobrać programu kanału", e, source.name, item.name); emptyList() } else emptyList()
+            val list = if (source?.xtream == true) try { Xtream.epg(source, item.url) } catch (e: Exception) { app.errors.add(pl.szybkatv.data.Errors.Area.GUIDE, tr(R.string.channel_guide_failed), e, source.name, item.name); emptyList() } else emptyList()
             app.ui {
                 cache[item.key] = list
                 done(text(list))
@@ -42,6 +44,6 @@ object Epg {
         val a = rest.getOrNull(0) ?: return ""
         val b = rest.getOrNull(1)
         return "${hour.format(Date(a.start))}–${hour.format(Date(a.end))}  ${a.title}" +
-            if (b == null) "" else "\nPotem ${hour.format(Date(b.start))}  ${b.title}"
+            if (b == null) "" else tr(R.string.epg_then, hour.format(Date(b.start)), b.title)
     }
 }

@@ -27,7 +27,7 @@ import java.io.File
 
 /** Real files with EN and PL audio and subtitles: Media3 reading, our rules and the player's selector. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class PlayerTracksTest {
     private val context = RuntimeEnvironment.getApplication()
 

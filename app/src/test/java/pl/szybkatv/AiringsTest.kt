@@ -2,10 +2,15 @@ package pl.szybkatv
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import pl.szybkatv.core.*
 import pl.szybkatv.core.Airings.Raw
 import java.util.TimeZone
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Words::class)
 class AiringsTest {
     private val h = 3600_000L; private val m = 60_000L
     private val zone = TimeZone.getTimeZone("Europe/Warsaw")

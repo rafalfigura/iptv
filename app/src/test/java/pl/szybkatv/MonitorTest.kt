@@ -31,7 +31,7 @@ import kotlin.concurrent.thread
 
 /** Tells a dead server from a dead internet, and shows everything it knows. */
 @RunWith(RobolectricTestRunner::class)
-@Setup(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Setup(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 class MonitorTest {
     private val app = RuntimeEnvironment.getApplication() as App
     private val m get() = app.monitor

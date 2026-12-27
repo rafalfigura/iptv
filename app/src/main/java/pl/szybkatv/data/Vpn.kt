@@ -11,12 +11,14 @@ import android.os.Build
 import android.os.SystemClock
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import pl.szybkatv.R
 import pl.szybkatv.core.Secured
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import pl.szybkatv.tr
 
 /**
  * Makes sure that the app connects to the network only through Surfshark.
@@ -34,7 +36,7 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
     private enum class Verdict { PENDING, YES, NO, UNKNOWN }
 
     /** Where the TV is visible from on the internet, according to the same question that confirms Surfshark. In memory only. */
-    class Place(val ip: String, val country: String, val city: String)
+    class Place(val ip: String, private val code: String, val city: String) { val country get() = Secured.named(code) }
     @Volatile var place: Place? = null
         private set
     /** When the current VPN network appeared. If it was already up before the app started, only "at least since" is known. */
@@ -206,7 +208,7 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
 
     /** Always through the VPN network; null when there is no unambiguous answer. */
     private fun ask(t: Tunnel): Pair<Boolean?, Place?> = try {
-        question(t)?.let { Secured.parse(it) to Place(Secured.text(it, "ip"), Secured.country(it), Secured.text(it, "city")) } ?: (null to null)
+        question(t)?.let { Secured.parse(it) to Place(Secured.text(it, "ip"), Secured.text(it, "countryCode"), Secured.text(it, "city")) } ?: (null to null)
     } catch (e: IOException) {
         null to null
     } catch (e: RuntimeException) {
@@ -246,10 +248,10 @@ class Vpn(private val context: Context, private val onChange: () -> Unit) {
             if (left <= 0) break
             try { gate.await(left, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
-                throw InterruptedIOException("Przerwano oczekiwanie na VPN")
+                throw InterruptedIOException(tr(R.string.vpn_wait_stopped))
             }
         }
-        if (!connected) throw Blocked("Zablokowane: Surfshark nie jest połączony")
+        if (!connected) throw Blocked(tr(R.string.vpn_blocked))
     }
 
     fun launchIntent(): Intent? = context.packageManager.run {

@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import pl.szybkatv.R
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Kind
@@ -25,6 +26,7 @@ import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Query
 import pl.szybkatv.data.Title
 import pl.szybkatv.data.Vpn
+import pl.szybkatv.tr
 
 /** Results on the left, a preview of the selected one on the right. */
 @SuppressLint("ViewConstructor")
@@ -53,7 +55,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private val plot = context.label(size = 12f, color = 0xFFD3DAE5.toInt(), lines = 7)
     private val buttons = Flow(context)
     private val cast = PeopleRow(context, app, small = true) { setText(it) }
-    private val castTitle = context.label("Obsada", 12f, DIM).apply { visible(false) }
+    private val castTitle = context.label(tr(R.string.cast), 12f, DIM).apply { visible(false) }
     private val panel: View
 
     // What stands in for things still loading: all results, more results, the whole preview, and the description with the cast.
@@ -114,7 +116,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private fun done(n: Int) = app.search { app.ui { app.search { app.ui {
         if (n != request) return@ui
         if (--jobs == 0 && hits.isEmpty() && aired().isEmpty()) {
-            empty.text = if (person == null) "Nic nie pasuje do „${last?.first.orEmpty()}”." else "Na Twoich listach nie ma filmów ani seriali z tą osobą."
+            empty.text = if (person == null) tr(R.string.search_nothing, last?.first.orEmpty()) else tr(R.string.person_nothing)
             empty.visible(true)
         }
         look()
@@ -173,7 +175,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
                 val built = SystemClock.elapsedRealtime() - t
                 val found = if (who == null) app.finder.find(text, q) else qs.flatMap { app.finder.more(text, it, who) }
                 Log.i("SzybkaTV", "Szukanie: ${found.size} wyników w ${SystemClock.elapsedRealtime() - t - built} ms, słownik $built ms")
-                publish(n, found, fresh = true) { if (who != null) empty.text = "Szukam filmów i seriali z tą osobą…"; empty.visible(who != null && found.isEmpty()) }
+                publish(n, found, fresh = true) { if (who != null) empty.text = tr(R.string.person_searching); empty.visible(who != null && found.isEmpty()) }
                 if (who != null) return@search
                 val t2 = SystemClock.elapsedRealtime()
                 val more = app.finder.more(text, q)
@@ -206,7 +208,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         val tmdb = java.util.concurrent.FutureTask { if (first == null || first.id == 0) null else quiet<Cast?>(null) { app.tmdb.person(first.id) } }
         app.net {
             tmdb.run()
-            try { tmdb.get()?.let { found(n, it.titles, q) { _ -> "w obsadzie: ${it.name}" } } } finally { done(n) }
+            try { tmdb.get()?.let { found(n, it.titles, q) { _ -> tr(R.string.in_cast, it.name) } } } finally { done(n) }
         }
         if (app.settings.wikidata) app.net { try {
             val name = first?.name ?: text
@@ -215,10 +217,10 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
             // Without certainty that it is the same person, only TMDB stays.
             val sure = if (t != null) People.same(t.who, w.who) else if (first != null && first.id > 0) w.tmdb == first.id else People.fold(w.name) == People.fold(name)
             Log.i("SzybkaTV", "Filmografia: TMDB ${t?.titles?.size ?: 0}, Wikidata ${w.titles.size}, ta sama osoba: $sure")
-            if (sure) found(n, w.titles, q) { _ -> "w obsadzie: ${t?.name ?: w.name}" }
+            if (sure) found(n, w.titles, q) { _ -> tr(R.string.in_cast, t?.name ?: w.name) }
         } finally { done(n) } }
         val more = if (app.settings.wikidata && who == null) quiet(emptyList()) { app.wikidata.titles(text) } else emptyList()
-        found(n, titles + more, q) { "pasuje tytuł: ${it.names.first()}" }
+        found(n, titles + more, q) { tr(R.string.title_matches, it.names.first()) }
         val works = (titles + more).filter { it.kind >= 0 }.map { Airings.Work(it.names, it.year, it.kind) }
         if (works.isNotEmpty()) app.ui { if (n == request) { told = n to works; showAirs(airs.map { Airings.recognise(it, works) }) } }
     } finally { done(n) } }
@@ -280,7 +282,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private fun fill(keep: Boolean) = list.show(hits.mapNotNull { items[it.id] }, now, ::note, keep, aired()) { i -> hits.any { it.id == i.id && it.fuzzy } }
 
     /** Under the title only what the tile does not show: the stopping point or the reason for the hit. The year and the rest are in the preview. */
-    private fun note(i: Item) = if (Seek.canResume(i.pos, i.dur)) "Wznów ${Seek.time(i.pos)}" else why(i.id).ifEmpty { if (i.kind == Kind.LIVE) "Brak programu" else "" }
+    private fun note(i: Item) = if (Seek.canResume(i.pos, i.dur)) tr(R.string.resume_short, Seek.time(i.pos)) else why(i.id).ifEmpty { if (i.kind == Kind.LIVE) tr(R.string.guide_none) else "" }
     private fun why(id: Long) = hits.firstOrNull { it.id == id }?.why.orEmpty()
 
     private fun replace(i: Item) { items = items + (i.id to i); fill(true); if (shown?.id == i.id) preview(i, info) }
@@ -320,7 +322,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         castTitle.visible(false); cast.show(emptyList())
         handler.removeCallbacksAndMessages(GHOST); waiting(false)
         refill {
-            add(if (s.on(now)) "Oglądaj" else Play.TUNE) { Play.channel(activity, s) }
+            add(if (s.on(now)) tr(R.string.watch) else Play.TUNE) { Play.channel(activity, s) }
             add(Play.GUIDE) { GuideActivity.open(activity, s.item, s.start) }
         }
         app.search {
@@ -356,7 +358,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         }
         if (i.kind == Kind.LIVE) app.read {
             val day = app.guide.day(i.key, 7)
-            app.ui { if (shown === i) plot.text = day.joinToString("\n") { "${hour(it.start)}  ${it.title}" }.ifEmpty { "Brak programu" } }
+            app.ui { if (shown === i) plot.text = day.joinToString("\n") { "${hour(it.start)}  ${it.title}" }.ifEmpty { tr(R.string.guide_none) } }
         } else if (given == null) app.net {
             if (shown !== i) return@net
             var got: Info? = null

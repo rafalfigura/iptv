@@ -6,12 +6,14 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Timeline
 import pl.szybkatv.data.Category
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Query
+import pl.szybkatv.tr
 
 /** TV guide of all channels. */
 class GuideActivity : Activity() {
@@ -37,9 +39,9 @@ class GuideActivity : Activity() {
             else if (s.programme != null) Play.programme(this, item, s.programme, view.ids.asList(), view::invalidate)
         }
         view.hold = ::menu
-        today = button("Dziś") { view.now(); view.requestFocus() }
-        tomorrow = button("Jutro") { view.jump(Timeline.day(System.currentTimeMillis(), 1, 6)); view.requestFocus() }
-        group = button("Kategoria: wszystkie") { choose() }
+        today = button(tr(R.string.today)) { view.now(); view.requestFocus() }
+        tomorrow = button(tr(R.string.tomorrow)) { view.jump(Timeline.day(System.currentTimeMillis(), 1, 6)); view.requestFocus() }
+        group = button(tr(R.string.category_all)) { choose() }
         setContentView(column().apply {
             setBackgroundColor(BG)
             setPadding(dp(26), dp(14), dp(26), 0)
@@ -61,14 +63,14 @@ class GuideActivity : Activity() {
     private fun menu(item: Item?, s: Timeline.Slot?) {
         if (item == null) return choose()
         val live = view.ids.asList()
-        val more = arrayListOf<Pair<String, () -> Unit>>("Zmień kategorię kanałów" to ::choose)
-        s?.programme?.let { p -> more += "Opis audycji" to { Play.programme(this, item, p, live, view::invalidate) }
+        val more = arrayListOf<Pair<String, () -> Unit>>(tr(R.string.category_change) to ::choose)
+        s?.programme?.let { p -> more += tr(R.string.programme_about) to { Play.programme(this, item, p, live, view::invalidate) }
             if (p.start > System.currentTimeMillis()) more += Play.reminder(this, item.key, item.name, p.title, p.start, p.end, view::invalidate)
         }
         Play.menu(this, item, live, more, guide = false) { new ->
             app.changed()
             // The channels here are exactly those of the category that has just been hidden.
-            if (new == null && category >= 0) { category = Query.ALL; group.text = "Kategoria: wszystkie" }
+            if (new == null && category >= 0) { category = Query.ALL; group.text = tr(R.string.category_all) }
             if (new == null || category == Query.FAVOURITES && !new.fav) load(keep = true, stay = true) else seen = app.dataVersion
         }
     }
@@ -93,7 +95,7 @@ class GuideActivity : Activity() {
             app.db.ids(Query(Kind.LIVE, category, setOf("PL"), 0, Query.SORT_LIST, q.adult)).let { pl -> android.util.Log.i("SzybkaTV", "Program TV, polskie: ${pl.size}, z programem ${pl.count { it in have }}") }
             app.ui {
                 if (isDestroyed) return@ui
-                empty.text = if (ids.isEmpty()) "Nie ma tu kanałów." else ""
+                empty.text = if (ids.isEmpty()) tr(R.string.channels_none) else ""
                 empty.visible(ids.isEmpty()); view.visible(ids.isNotEmpty())
                 tomorrow.visible(until > Timeline.day(now, 1, 6))
                 view.show(ids, start, Timeline.floor(now) - 2 * Timeline.HOUR, minOf(Timeline.ceil(until), Timeline.day(now, 8, 0)), keep)
@@ -106,7 +108,7 @@ class GuideActivity : Activity() {
 
     private fun describe(item: Item?, s: Timeline.Slot?) {
         val p = s?.programme
-        title.text = p?.title ?: if (item == null) "" else "Brak programu"
+        title.text = p?.title ?: if (item == null) "" else tr(R.string.guide_none)
         line.text = if (item == null) "" else listOf(if (p != null) "${day(p.start)}, ${hours(p)}" else "", item.name).filter { it.isNotEmpty() }.joinToString("  ·  ")
         text.text = p?.text.orEmpty()
         val place = view.place.view
@@ -117,13 +119,13 @@ class GuideActivity : Activity() {
     private fun day(t: Long) = pl.szybkatv.core.Airings.day(t, System.currentTimeMillis()).replaceFirstChar { it.uppercase() }
 
     private fun choose() {
-        val names = listOf("Wszystkie", "Ulubione") + groups.map { "${it.name}  (${it.count})" }
+        val names = listOf(tr(R.string.all_cap), tr(R.string.favourites)) + groups.map { "${it.name}  (${it.count})" }
         val keys = listOf(Query.ALL, Query.FAVOURITES) + groups.map { it.id }
-        AlertDialog.Builder(this).setTitle("Kategoria kanałów")
+        AlertDialog.Builder(this).setTitle(tr(R.string.category_channels))
             .setSingleChoiceItems(names.toTypedArray(), keys.indexOf(category)) { d, n ->
                 d.dismiss()
                 category = keys[n]
-                group.text = "Kategoria: ${if (n == 0) "wszystkie" else if (n == 1) "ulubione" else groups[n - 2].name}"
+                group.text = tr(R.string.category_one, if (n == 0) tr(R.string.all_low) else if (n == 1) tr(R.string.favourites_low) else groups[n - 2].name)
                 load(keep = true)
                 view.requestFocus()
             }.show().ignoreHeldOk()

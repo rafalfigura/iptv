@@ -29,7 +29,7 @@ import kotlin.concurrent.thread
 
 /** A real ExoPlayer plays a real film from a server that breaks connections; the film goes through the disk. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class FeedTest {
     private val context = RuntimeEnvironment.getApplication()
     private val dir = File(context.cacheDir, Feed.DIR)

@@ -21,6 +21,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import pl.szybkatv.App
 import pl.szybkatv.R
+import pl.szybkatv.Texts
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Kind
@@ -31,8 +32,9 @@ import pl.szybkatv.data.Programme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import pl.szybkatv.tr
 
-val KIND_LABEL = arrayOf("TV", "FILM", "SERIAL")
+val KIND_LABEL get() = arrayOf("TV", tr(R.string.movie_mark), tr(R.string.series_mark))
 
 private val HOUR = SimpleDateFormat("HH:mm", Locale.ROOT)
 /** Main thread only. */
@@ -155,7 +157,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         // The hour always stays whole; a long channel name gives way.
         val time = "  ·  ${Airings.time(s, now)}"
         info = TextUtils.ellipsize(s.channel, tiny, room - tiny.measureText(time), TextUtils.TruncateAt.END).toString() + time
-        contentDescription = listOf("W programie TV", if (a.kind == Kind.MOVIE || a.kind == Kind.SERIES) KIND_LABEL[a.kind] else "", a.title, s.channel, Airings.time(s, now)).filter { it.isNotEmpty() }.joinToString(", ")
+        contentDescription = listOf(tr(R.string.in_guide), if (a.kind == Kind.MOVIE || a.kind == Kind.SERIES) KIND_LABEL[a.kind] else "", a.title, s.channel, Airings.time(s, now)).filter { it.isNotEmpty() }.joinToString(", ")
         app.images.art(this, Images.Art(pictures(a, wide = true), Images.Style.WIDE, pictureW, pictureH, s.logo))
         layoutTitle()
         invalidate()
@@ -171,7 +173,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         val full = i?.name.orEmpty()
         val more = when {
             i == null -> ""
-            live -> now?.let { "${it.title}  ·  ${hours(it)}" } ?: note ?: "Brak programu"
+            live -> now?.let { "${it.title}  ·  ${hours(it)}" } ?: note ?: tr(R.string.guide_none)
             else -> note ?: meta(i)
         }
         done = if (i == null) 0f else if (live) now?.part(System.currentTimeMillis()) ?: 0f else if (i.pos > 0 && i.dur > 0) i.pos.toFloat() / i.dur else 0f
@@ -183,7 +185,7 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         infoWidth = tiny.measureText(info)
         rate = if (poster && i != null && !live) rating(i) else ""
         rateWidth = if (rate.isEmpty()) 0f else tiny.measureText(rate)
-        contentDescription = if (i == null) "…" else listOf(KIND_LABEL[i.kind], full, more, if (rate.isEmpty()) "" else "ocena $rate", tag).filter { it.isNotEmpty() }.joinToString(", ")
+        contentDescription = if (i == null) "…" else listOf(KIND_LABEL[i.kind], full, more, if (rate.isEmpty()) "" else tr(R.string.rating_n, rate), tag).filter { it.isNotEmpty() }.joinToString(", ")
         if (i == null) { app.images.forget(this); show(null) } else app.images.art(this, art(i))
         layoutTitle()
         invalidate()
@@ -344,17 +346,17 @@ class Tile(private val app: App, context: Context, private val look: Look, width
         }
 
         /** "7,8"; empty when the playlist gives none or something that is not on the scale to 10. */
-        fun rating(i: Item) = if (i.rating >= 0.05f && i.rating <= 10f) "%.1f".format(Locale.ROOT, i.rating).replace('.', ',') else ""
+        fun rating(i: Item) = if (i.rating >= 0.05f && i.rating <= 10f) "%.1f".format(Texts.locale, i.rating) else ""
 
         fun meta(i: Item) = listOf(if (i.year > 0) "${i.year}" else "", Quality.label(i.quality), if (i.fav) "★" else "")
             .filter { it.isNotEmpty() }.joinToString("  ·  ")
 
         /** Caption of an interrupted film, a series or a channel. */
         fun progress(i: Item): String {
-            if (i.kind == Kind.LIVE) return "Na żywo"
-            val left = if (i.dur > i.pos && i.pos > 0) "zostało ${(i.dur - i.pos + 59_999) / 60_000} min" else ""
-            if (i.kind == Kind.SERIES) return listOf(i.episode, left).filter { it.isNotEmpty() }.joinToString("  ·  ").ifEmpty { "Serial" }
-            return if (Seek.canResume(i.pos, i.dur)) "Wznów od ${Seek.time(i.pos)}" else meta(i)
+            if (i.kind == Kind.LIVE) return tr(R.string.live)
+            val left = if (i.dur > i.pos && i.pos > 0) Seek.left(i.dur - i.pos, inside = true) else ""
+            if (i.kind == Kind.SERIES) return listOf(pl.szybkatv.core.EpisodeText.shown(i.episode), left).filter { it.isNotEmpty() }.joinToString("  ·  ").ifEmpty { tr(R.string.series_one) }
+            return if (Seek.canResume(i.pos, i.dur)) tr(R.string.resume_from, Seek.time(i.pos)) else meta(i)
         }
 
         fun added(i: Item): String {
@@ -362,8 +364,8 @@ class Tile(private val app: App, context: Context, private val look: Look, width
             val zone = java.util.TimeZone.getDefault()
             fun date(t: Long) = (t + zone.getOffset(t)) / day
             val days = date(System.currentTimeMillis()) - date(i.added * 1000)
-            val at = when { days <= 0L -> "dziś"; days == 1L -> "wczoraj"; else -> "$days dni temu" }
-            return if (i.newEpisodes) "nowe odcinki  ·  $at" else at
+            val at = when { days <= 0L -> tr(R.string.today_low); days == 1L -> tr(R.string.yesterday_low); else -> tr(R.string.days_ago, days) }
+            return if (i.newEpisodes) tr(R.string.new_episodes, at) else at
         }
     }
 }

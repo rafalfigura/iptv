@@ -15,6 +15,8 @@ import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import pl.szybkatv.R
+import pl.szybkatv.Texts
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Updater
 import java.text.SimpleDateFormat
@@ -22,6 +24,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import pl.szybkatv.tr
+import pl.szybkatv.trn
 
 /** Settings: sections on the left, only the selected section on the right. Right enters, left and Back return to the sections. */
 class SettingsActivity : Activity() {
@@ -41,8 +45,8 @@ class SettingsActivity : Activity() {
         super.onCreate(state)
         content = column()
         scroll = ScrollView(this).apply { isFocusable = false; isVerticalScrollBarEnabled = false; addView(content) }
-        back = button("Wróć") { finish() }.apply { textSize = 13f; setPadding(dp(16), 0, dp(16), 0) }
-        phone = button("Ustawienia z telefonu") { PhoneActivity.open(this, "/?s=$section") }.apply { textSize = 13f; setPadding(dp(16), 0, dp(16), 0) }
+        back = button(tr(R.string.back)) { finish() }.apply { textSize = 13f; setPadding(dp(16), 0, dp(16), 0) }
+        phone = button(tr(R.string.settings_phone)) { PhoneActivity.open(this, "/?s=$section") }.apply { textSize = 13f; setPadding(dp(16), 0, dp(16), 0) }
         val list = column()
         for ((n, name) in SECTIONS.withIndex()) list.addView(item(n, name), params(MATCH, dp(46)))
         setContentView(column().apply {
@@ -50,7 +54,7 @@ class SettingsActivity : Activity() {
             setPadding(dp(30), dp(21), dp(30), 0)
             addView(row().apply {
                 addView(back, params(WRAP, MATCH, right = dp(14)))
-                addView(label("Ustawienia", 18f, bold = true), params(0, WRAP, 1f))
+                addView(label(tr(R.string.settings), 18f, bold = true), params(0, WRAP, 1f))
                 addView(phone, params(WRAP, MATCH, right = dp(14)))
                 addView(TextClock(context).apply { format24Hour = "HH:mm"; format12Hour = "HH:mm"; textSize = 15f; setTextColor(TEXT) })
             }, params(MATCH, dp(36), bottom = dp(12)))
@@ -157,7 +161,7 @@ class SettingsActivity : Activity() {
         Option.Type.HEAD -> head(o.name)
         Option.Type.NOTE -> note(o.name)
         Option.Type.INFO -> info(o.name, o.value)
-        Option.Type.PASSWORD -> act(o.name, { if (shown == o.id) o.value() else "••••••••   OK pokazuje" }) { if (shown == o.id) cover() else uncover(o.id) }
+        Option.Type.PASSWORD -> act(o.name, { if (shown == o.id) o.value() else tr(R.string.password_dots) }) { if (shown == o.id) cover() else uncover(o.id) }
         Option.Type.SWITCH -> act(o.name, o.value) { run(o, if ("1" in o.chosen()) "0" else "1") }
         Option.Type.CHOICE -> act(o.name, o.value) {
             val all = o.choices()
@@ -185,7 +189,7 @@ class SettingsActivity : Activity() {
             o.id == Options.BACK -> Install.back(this)
             o.ask != null -> app.read {
                 val q = o.ask.invoke()
-                app.ui { if (!isFinishing) AlertDialog.Builder(this).setTitle(q.title).setMessage(q.text).setPositiveButton(q.yes) { _, _ -> run(o, "") }.setNegativeButton("Anuluj", null).show() }
+                app.ui { if (!isFinishing) AlertDialog.Builder(this).setTitle(q.title).setMessage(q.text).setPositiveButton(q.yes) { _, _ -> run(o, "") }.setNegativeButton(tr(R.string.cancel), null).show() }
             }
             else -> run(o, "")
         }
@@ -200,8 +204,8 @@ class SettingsActivity : Activity() {
     private fun typeIn(o: Option, now: String) {
         val field = EditText(this).apply { setText(now); inputType = InputType.TYPE_CLASS_TEXT or if (o.type == Option.Type.SECRET) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS else InputType.TYPE_TEXT_VARIATION_URI; isSingleLine = true }
         val d = AlertDialog.Builder(this).setTitle(o.title).setView(field)
-            .setPositiveButton("Zapisz") { _, _ -> if (o.type == Option.Type.TEXT || field.text.isNotBlank()) run(o, field.text.toString()); load() }
-            .setNegativeButton("Anuluj", null).create()
+            .setPositiveButton(tr(R.string.save)) { _, _ -> if (o.type == Option.Type.TEXT || field.text.isNotBlank()) run(o, field.text.toString()); load() }
+            .setNegativeButton(tr(R.string.cancel), null).create()
         if (o.type == Option.Type.SECRET) d.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         d.show()
     }
@@ -209,8 +213,8 @@ class SettingsActivity : Activity() {
     private fun keyMenu(o: Option) {
         if (shown == o.id) return cover()
         val saved = o.chosen().first()
-        val typed = listOf((if (saved.isEmpty()) "Wpisz pilotem" else "Wpisz inny pilotem") to { typeIn(o, "") }, "Wpisz z telefonu" to { PhoneActivity.open(this, "/?s=${Options.PICTURES}") })
-        val all = if (saved.isEmpty()) typed else typed + listOf("Pokaż" to { uncover(o.id) }, "Sprawdź" to { run(o, saved) }, "Usuń" to { run(o, "") })
+        val typed = listOf((if (saved.isEmpty()) tr(R.string.type_remote) else tr(R.string.type_other_remote)) to { typeIn(o, "") }, tr(R.string.type_phone) to { PhoneActivity.open(this, "/?s=${Options.PICTURES}") })
+        val all = if (saved.isEmpty()) typed else typed + listOf(tr(R.string.show) to { uncover(o.id) }, tr(R.string.check) to { run(o, saved) }, tr(R.string.remove) to { run(o, "") })
         AlertDialog.Builder(this).setTitle(o.title).setItems(all.map { it.first }.toTypedArray()) { _, n -> all[n].second() }.show()
     }
 
@@ -305,10 +309,9 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val HEAD = 0xFF9AA6B8.toInt()
-        val SECTIONS = Options.SECTIONS
-        private val PL = Locale("pl")
+        val SECTIONS get() = Options.SECTIONS
 
-        fun number(n: Int): String = String.format(PL, "%,d", n).replace('\u00a0', ' ').replace('\u202f', ' ')
+        fun number(n: Int): String = String.format(Texts.locale, "%,d", n).replace('\u00a0', ' ').replace('\u202f', ' ')
 
         /** The server with its port, also when the address does not give one. */
         fun address(url: String): String {
@@ -319,11 +322,11 @@ class SettingsActivity : Activity() {
 
         /** Days counted by the calendar: an account valid until tomorrow has one more day. */
         fun until(at: Long?, now: Long = System.currentTimeMillis()): String {
-            if (at == null) return "nieznane"
-            if (at == 0L) return "bez terminu"
+            if (at == null) return tr(R.string.unknown_n)
+            if (at == 0L) return tr(R.string.no_end)
             val left = days(now, at)
-            val day = SimpleDateFormat("d.MM.yyyy", PL).format(Date(at))
-            return day + when { at < now -> " · po terminie"; left == 0 -> " · dziś"; left == 1 -> " · został 1 dzień"; left % 10 in 2..4 && left % 100 !in 12..14 -> " · zostały $left dni"; else -> " · zostało $left dni" }
+            val day = SimpleDateFormat(tr(R.string.date_long), Texts.locale).format(Date(at))
+            return day + when { at < now -> tr(R.string.overdue); left == 0 -> tr(R.string.ends_today); else -> trn(R.plurals.days_left, left, left) }
         }
 
         private fun days(from: Long, to: Long): Int {
@@ -332,13 +335,13 @@ class SettingsActivity : Activity() {
         }
 
         fun moment(at: Long, now: Long = System.currentTimeMillis()): String {
-            val hour = SimpleDateFormat("HH:mm", PL).format(Date(at))
-            return when (days(now, at)) { 0 -> "dziś $hour"; 1 -> "jutro $hour"; -1 -> "wczoraj $hour"; else -> SimpleDateFormat("d.MM HH:mm", PL).format(Date(at)) }
+            val hour = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(at))
+            return when (days(now, at)) { 0 -> tr(R.string.today_at, hour); 1 -> tr(R.string.tomorrow_at, hour); -1 -> tr(R.string.yesterday_at, hour); else -> SimpleDateFormat(tr(R.string.date_short), Texts.locale).format(Date(at)) + " $hour" }
         }
 
         fun next(last: Long, hours: Int, now: Long = System.currentTimeMillis()): String {
             val at = last + TimeUnit.HOURS.toMillis(hours.toLong())
-            return if (last == 0L || last > now || at <= now) "przy najbliższej okazji" else moment(at, now)
+            return if (last == 0L || last > now || at <= now) tr(R.string.at_next_chance) else moment(at, now)
         }
     }
 }

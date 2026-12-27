@@ -1,9 +1,11 @@
 package pl.szybkatv.data
 
 import pl.szybkatv.App
+import pl.szybkatv.R
 import pl.szybkatv.core.HomeLink
 import pl.szybkatv.core.Judge
 import java.io.IOException
+import pl.szybkatv.tr
 
 /** "Check now": from the TV outwards, step by step, ending with who is to blame. */
 object Checkup {
@@ -11,29 +13,29 @@ object Checkup {
     fun run(app: App, sources: List<Source>): String {
         val out = ArrayList<String>()
         val home = app.probe.home()
-        out += "Sieć domowa: " + when (home) { HomeLink.OK -> "działa"; HomeLink.NO_INTERNET -> "połączona, ale bez internetu"; HomeLink.NONE -> "brak połączenia"; HomeLink.UNKNOWN -> "nie wiadomo" }
-        out += "Surfshark: " + if (app.vpn.connected) "połączony" else "niepołączony"
-        if (!app.vpn.connected) return (listOf(if (home == HomeLink.NONE || home == HomeLink.NO_INTERNET) "Problem jest w domowym internecie." else "Aplikacja czeka na Surfsharka. Bez niego z niczym się nie łączy.") + out).joinToString("\n\n")
+        out += tr(R.string.check_home) + when (home) { HomeLink.OK -> tr(R.string.works); HomeLink.NO_INTERNET -> tr(R.string.check_no_internet); HomeLink.NONE -> tr(R.string.check_none); HomeLink.UNKNOWN -> tr(R.string.blame_unknown) }
+        out += "Surfshark: " + if (app.vpn.connected) tr(R.string.vpn_on) else tr(R.string.vpn_off)
+        if (!app.vpn.connected) return (listOf(if (home == HomeLink.NONE || home == HomeLink.NO_INTERNET) tr(R.string.check_home_problem) else tr(R.string.check_waiting)) + out).joinToString("\n\n")
         val pulses = (1..3).map { app.probe.now() }
         val lost = pulses.count { it.ms < 0 }
         val slow = lost == 0 && pulses.map { it.ms }.sorted()[1] > Judge.SLOW
-        out += "Internet przez Surfsharka: " + pulses.joinToString(", ") { if (it.ms >= 0) "${it.ms} ms" else "bez odpowiedzi" }
+        out += tr(R.string.check_through_vpn) + pulses.joinToString(", ") { if (it.ms >= 0) "${it.ms} ms" else tr(R.string.no_answer) }
         var bad = 0; var asked = 0
         for (s in sources.filter { it.xtream }) {
             asked++
             val from = System.nanoTime()
-            out += "Serwer „${s.name}”: " + try {
+            out += tr(R.string.check_server, s.name) + try {
                 val a = Net.turn(s.url, 15_000) { Account.load(s) }
-                "odpowiedział po ${(System.nanoTime() - from) / 1_000_000} ms" + if (a == null) "" else ", zajęte połączenia: ${a.active} z ${a.max}"
-            } catch (e: Halted) { throw e } catch (e: IOException) { bad++; Causes.certain(e)?.why ?: "nie odpowiedział przez ${Judge.time((System.nanoTime() - from) / 1_000_000)} (${Errors.chain(e)})" }
-            catch (e: org.json.JSONException) { bad++; "odpowiedział, ale nie danymi konta" }
+                tr(R.string.check_answered, (System.nanoTime() - from) / 1_000_000) + if (a == null) "" else tr(R.string.check_connections, a.active, a.max)
+            } catch (e: Halted) { throw e } catch (e: IOException) { bad++; Causes.certain(e)?.why ?: tr(R.string.check_silent, Judge.time((System.nanoTime() - from) / 1_000_000), Errors.chain(e)) }
+            catch (e: org.json.JSONException) { bad++; tr(R.string.check_wrong_answer) }
         }
         val end = when {
-            lost == 3 -> "Internet teraz nie działa. To nie wina serwera IPTV."
-            lost > 0 || slow -> "Internet działa niestabilnie albo bardzo wolno."
-            bad > 0 -> "Internet działa, problem jest po stronie serwera IPTV."
-            asked == 0 -> "Internet działa. Nie ma włączonego konta, którego serwer można sprawdzić."
-            else -> "Teraz wszystko odpowiada: internet i serwer IPTV."
+            lost == 3 -> tr(R.string.check_internet_down)
+            lost > 0 || slow -> tr(R.string.check_internet_weak)
+            bad > 0 -> tr(R.string.check_server_problem)
+            asked == 0 -> tr(R.string.check_no_account)
+            else -> tr(R.string.check_all_fine)
         }
         return (listOf(end) + out).joinToString("\n\n")
     }

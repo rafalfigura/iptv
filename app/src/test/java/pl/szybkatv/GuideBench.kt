@@ -14,7 +14,7 @@ import java.io.File
 
 /** Measures the TV guide on a copy of a real database. Run by hand: GUIDE_DB is the copy, GUIDE_OWN the guide of the accounts, GUIDE_EXTRA the additional one (both gzipped). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class GuideBench {
     @Test fun guide() {
         val copy = System.getenv("GUIDE_DB"); assumeTrue(copy != null)

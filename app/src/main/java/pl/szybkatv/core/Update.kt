@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.net.URI
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 /** Rules for updates from public releases: where a file may come from and what may be installed. */
 object Update {
@@ -69,8 +71,8 @@ object Update {
 
     /** Why it is not possible to go back to [to] with a database numbered [database]; null when it is. */
     fun blocked(to: Earlier, database: Int): String? = when {
-        to.database < database -> "Wersja ${to.version} nie otworzy obecnej bazy z kontami i historią, więc powrót do niej jest zablokowany."
-        to.file == null -> "Wydanie nie ma pliku wersji ${to.version}."
+        to.database < database -> tr(R.string.back_blocked, to.version)
+        to.file == null -> tr(R.string.back_no_file, to.version)
         else -> null
     }
 
@@ -98,11 +100,11 @@ object Update {
 
     /** Why the file must not be installed; null when it may. */
     fun refusal(mine: Apk, new: Apk?): String? = when {
-        new == null -> "Pobrany plik nie jest aplikacją"
-        new.name != mine.name -> "Pobrany plik to inna aplikacja"
-        mine.certs.isEmpty() || new.certs != mine.certs -> "Plik ma inny podpis niż ta aplikacja"
-        new.code == mine.code -> "Masz najnowszą wersję"
-        new.code < mine.code -> "Pobrany plik jest starszy niż ta wersja"
+        new == null -> tr(R.string.update_not_app)
+        new.name != mine.name -> tr(R.string.update_other_app)
+        mine.certs.isEmpty() || new.certs != mine.certs -> tr(R.string.update_other_signature)
+        new.code == mine.code -> tr(R.string.update_newest)
+        new.code < mine.code -> tr(R.string.update_older)
         else -> null
     }
 }

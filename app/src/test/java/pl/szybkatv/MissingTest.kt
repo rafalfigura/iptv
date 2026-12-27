@@ -14,7 +14,7 @@ import java.io.File
 
 /** Nothing on the playlist may disappear without a reason. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class MissingTest {
     private val context = RuntimeEnvironment.getApplication()
     private fun q(kind: Int = Query.ANY, vararg regions: String) = Query(kind, Query.ALL, regions.toSet(), 0, 0, false)
@@ -87,7 +87,7 @@ class NamesOnRealListsTest {
 
 /** Answers shaped like those of a real account server; the names and numbers are made up. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class XtreamImportTest {
     @org.junit.After fun stop() { Net.guard = { throw java.io.IOException() }; Net.client = { Tunnel.none.client } }
 

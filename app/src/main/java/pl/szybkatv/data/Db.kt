@@ -5,12 +5,15 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import pl.szybkatv.R
+import pl.szybkatv.Texts
 import pl.szybkatv.core.Groups
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Merge
 import pl.szybkatv.core.Mix
 import pl.szybkatv.core.Names
 import pl.szybkatv.core.RowOrder
+import pl.szybkatv.tr
 
 /**
  * The release workflow reads the number of the database from the line below (.github/release/back.py): a change of it closes the way back to earlier versions.
@@ -77,7 +80,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
 
     /** Name for an account the viewer has not named: "Konto 1", "Konto 2". */
     fun freeName() = freeName(sources().map { it.name })
-    private fun freeName(taken: List<String>) = generateSequence(1) { it + 1 }.map { "Konto $it" }.first { it !in taken }
+    private fun freeName(taken: List<String>) = generateSequence(1) { it + 1 }.map { tr(R.string.account_n, it) }.first { it !in taken }
 
     fun sources(): List<Source> = readableDatabase.rawQuery(
         "SELECT id,name,xtream,url,user,pass,ua,updated FROM source ORDER BY id", null
@@ -568,7 +571,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         val all = categories(q, hidden)
         fun mixed(l: List<Category>) = RowOrder.mix(l.groupBy { it.kind }.toSortedMap().values.toList())
         return when (mode) {
-            RowOrder.NAME -> { val c = java.text.Collator.getInstance(java.util.Locale("pl")); all.sortedWith { a, b -> c.compare(a.name, b.name) } }
+            RowOrder.NAME -> { val c = java.text.Collator.getInstance(Texts.locale); all.sortedWith { a, b -> c.compare(a.name, b.name) } }
             RowOrder.LIST -> mixed(all)
             RowOrder.NEWEST -> {
                 val at = counted("newest", q.kind) {

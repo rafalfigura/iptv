@@ -11,11 +11,13 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.TextView
+import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Names
 import pl.szybkatv.data.Category
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Query
+import pl.szybkatv.tr
 
 /** All categories: OK opens, a held OK hides or restores. */
 class CategoriesActivity : Activity() {
@@ -29,9 +31,9 @@ class CategoriesActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         kind = app.settings.type.let { if (it == Query.ANY) Kind.LIVE else it }
-        tabs = listOf("TV", "Filmy", "Seriale").mapIndexed { k, t -> button(t) { kind = k; load() } }
+        tabs = listOf("TV", tr(R.string.movies), tr(R.string.series_many)).mapIndexed { k, t -> button(t) { kind = k; load() } }
         search = EditText(this).apply {
-            hint = "Szukaj kategorii"
+            hint = tr(R.string.cat_search)
             setHintTextColor(DIM); setTextColor(TEXT); textSize = 14f; isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             background = tileBox(CARD); setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -56,11 +58,11 @@ class CategoriesActivity : Activity() {
             addView(row().apply {
                 tabs.forEach { addView(it, params(WRAP, WRAP, right = dp(6))) }
                 addView(search, params(0, WRAP, 1f, right = dp(6)))
-                addView(button("Ułóż rzędy") { OrderActivity.open(this@CategoriesActivity, kind) }, params(WRAP, WRAP, right = dp(6)))
-                addView(button("Ukryj wszystkie") { toggle(rows.map { it.first }, true) }, params(WRAP, WRAP, right = dp(6)))
-                addView(button("Pokaż wszystkie") { toggle(rows.map { it.first }, false) })
+                addView(button(tr(R.string.arrange_rows)) { OrderActivity.open(this@CategoriesActivity, kind) }, params(WRAP, WRAP, right = dp(6)))
+                addView(button(tr(R.string.hide_all)) { toggle(rows.map { it.first }, true) }, params(WRAP, WRAP, right = dp(6)))
+                addView(button(tr(R.string.show_all)) { toggle(rows.map { it.first }, false) })
             })
-            addView(label("OK otwiera kategorię. Przytrzymaj OK, żeby ją ukryć albo przywrócić.", 13f, DIM), params(MATCH, WRAP, top = dp(8), bottom = dp(6), left = dp(4)))
+            addView(label(tr(R.string.cat_hint), 13f, DIM), params(MATCH, WRAP, top = dp(8), bottom = dp(6), left = dp(4)))
             addView(list, params(MATCH, 0, 1f))
         })
         load(first = true)
@@ -100,7 +102,7 @@ class CategoriesActivity : Activity() {
             }
             val (c, hidden) = rows[position]
             ((v as ViewGroup).getChildAt(0) as TextView).run { text = "${c.name} (${c.count})"; setTextColor(if (hidden) 0xFF7D8798.toInt() else TEXT) }
-            (v.getChildAt(1) as TextView).text = if (hidden) "ukryta" else ""
+            (v.getChildAt(1) as TextView).text = if (hidden) tr(R.string.hidden_category) else ""
             return v
         }
     }

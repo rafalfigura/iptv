@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
+import pl.szybkatv.R
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
 import pl.szybkatv.core.Dictionary
@@ -17,6 +18,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
+import pl.szybkatv.tr
 
 class Programme(val title: String, val start: Long, val end: Long, val text: String = "") {
     /** What part has already passed. */
@@ -127,7 +129,7 @@ class Guide(private val context: Context, private val db: Db, private val settin
                     Log.w("SzybkaTV", "Program TV $n: ${e.javaClass.simpleName}")
                     sql.execSQL("UPDATE source SET tried=${System.currentTimeMillis()} WHERE hash=?", arrayOf(h))
                     val s = db.sources().firstOrNull { it.xtream && it.login.xmltv() == u.first }
-                    (context as? pl.szybkatv.App)?.errors?.add(Errors.Area.GUIDE, "Nie udało się pobrać programu TV", e, s?.name ?: "dodatkowe źródło", ms = System.currentTimeMillis() - started)
+                    (context as? pl.szybkatv.App)?.errors?.add(Errors.Area.GUIDE, tr(R.string.guide_download_failed), e, s?.name ?: tr(R.string.extra_source), ms = System.currentTimeMillis() - started)
                 } finally { file.delete() }
             }
             sweep(sql)

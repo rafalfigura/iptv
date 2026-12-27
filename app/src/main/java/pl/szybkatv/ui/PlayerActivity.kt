@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Quality
 import pl.szybkatv.core.Kind
@@ -48,6 +49,7 @@ import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Vpn
 import java.io.IOException
+import pl.szybkatv.tr
 
 /**
  * When the controls are hidden: OK shows them (a film stops then), in a film left/right seek,
@@ -273,9 +275,9 @@ class PlayerActivity : Activity() {
         ui.show(PlayerUi.Mode.HIDDEN)
         fun start(at: Long) { paused = false; PlayQueue.ask = false; ui.closeAsk(); begin(item, at) }
         val left = if (dur > pos) Seek.left(dur - pos) + "." else ""
-        val day = if (played > 0) "Ostatnio oglądane ${Seek.daysAgo(played, System.currentTimeMillis())}." else ""
-        ui.ask("Wznowić od ${Seek.time(pos)}?", listOf(item.title, listOf(day, left).filter { it.isNotEmpty() }.joinToString(" ")).joinToString("\n"),
-            "Wznów od ${Seek.time(pos)}" to { start(pos) }, "Od początku" to { start(0) })
+        val day = if (played > 0) tr(R.string.last_watched, Seek.daysAgo(played, System.currentTimeMillis())) else ""
+        ui.ask(tr(R.string.resume_ask, Seek.time(pos)), listOf(item.title, listOf(day, left).filter { it.isNotEmpty() }.joinToString(" ")).joinToString("\n"),
+            tr(R.string.resume_from, Seek.time(pos)) to { start(pos) }, tr(R.string.from_start) to { start(0) })
     }
 
     private fun open(item: Playable, url: String, start: Long) {
@@ -317,7 +319,7 @@ class PlayerActivity : Activity() {
         }, RETRY, SystemClock.uptimeMillis() + delay)
     }
 
-    private fun name(item: Playable?) = listOf(item?.title.orEmpty(), item?.episode.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
+    private fun name(item: Playable?) = listOf(item?.title.orEmpty(), pl.szybkatv.core.EpisodeText.shown(item?.episode.orEmpty())).filter { it.isNotEmpty() }.joinToString(" ")
 
     private val listener = object : Player.Listener {
         override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) { if (reason == Player.DISCONTINUITY_REASON_SEEK) app.monitor.seeking() }
@@ -335,7 +337,7 @@ class PlayerActivity : Activity() {
             val ms = SystemClock.elapsedRealtime() - (if (since > 0) since else playingFrom.takeIf { it > 0 } ?: SystemClock.elapsedRealtime())
             app.monitor.failed(error) { v ->
                 app.errors.add(Errors.Area.PLAY, why, error, from, name(item), ms = ms, attempt = attempt,
-                    code = "kod: ${error.errorCodeName} (${error.errorCode})" + if (http != null) ", HTTP $http" else "", more = if (picture) "obraz już był" else "przed obrazem", at = at, verdict = v, steps = steps)
+                    code = tr(R.string.err_code, error.errorCodeName, error.errorCode) + if (http != null) ", HTTP $http" else "", more = if (picture) tr(R.string.err_had_picture) else tr(R.string.err_no_picture), at = at, verdict = v, steps = steps)
             }
             if (!app.vpn.connected) return ui.say(blocked())
             handle(error, http)
@@ -349,12 +351,12 @@ class PlayerActivity : Activity() {
             if (retries < limit) {
                 retries++
                 // A dead server is silent for several seconds per attempt, so the reason is shown at once and not after the last one.
-                if (dead && !started && !PlayQueue.random) ui.say(reason(error) + " Próbuję jeszcze raz…" + hint())
-                else if (retries > 1) ui.say("Łączę ponownie…")
+                if (dead && !started && !PlayQueue.random) ui.say(reason(error) + tr(R.string.trying_again) + hint())
+                else if (retries > 1) ui.say(tr(R.string.reconnecting))
                 reopen(if (started) minOf(retries * 1000L, 4000L) else 300L)
             } else if (account != null && !checked) askAccount(http) { handle(error, http) }
             else if (PlayQueue.random && !paused && PlayQueue.spare.isNotEmpty()) nextRandom()
-            else if (!nextSource()) ui.say((if (tried.size > 1) "Żadne źródło tego kanału teraz nie działa." else reason(error)) + hint())
+            else if (!nextSource()) ui.say((if (tried.size > 1) tr(R.string.no_source_works) else reason(error)) + hint())
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -393,17 +395,17 @@ class PlayerActivity : Activity() {
     private val reconnects get() = if (account != null) 2 else 6
 
     private fun ended() {
-        app.monitor.say(Blame.SERVER, "Serwer zakończył nadawanie tego kanału.")
+        app.monitor.say(Blame.SERVER, tr(R.string.channel_ended_why))
         if (retries < reconnects) { retries++; reopen(1000) }
         else if (account != null && !checked) askAccount(null) { ended() }
-        else { app.errors.add(Errors.Area.PLAY, "Kanał przestał nadawać", account = account?.name.orEmpty(), title = current?.title.orEmpty()); if (!nextSource()) ui.say("Kanał przestał nadawać.") }
+        else { app.errors.add(Errors.Area.PLAY, tr(R.string.channel_ended), account = account?.name.orEmpty(), title = current?.title.orEmpty()); if (!nextSource()) ui.say(tr(R.string.channel_ended_dot)) }
     }
 
     /** Is the account playing somewhere else? At most one question per item, with the stream closed. */
     private fun askAccount(code: Int?, otherwise: () -> Unit) {
         val source = account ?: return otherwise()
         // A refusal right after a channel change may still concern our own previous stream.
-        if (!waited && app.line.closedWithin(5_000)) { waited = true; ui.say("Łączę ponownie…"); return reopen(2_000) }
+        if (!waited && app.line.closedWithin(5_000)) { waited = true; ui.say(tr(R.string.reconnecting)); return reopen(2_000) }
         feed.close(player)
         val r = request
         app.net {
@@ -421,16 +423,16 @@ class PlayerActivity : Activity() {
 
     /** Other sources of the same account would refuse too, so nothing more is tried automatically. */
     private fun busy() {
-        app.monitor.say(Blame.ACCOUNT, "Konto jest używane gdzie indziej.")
-        app.errors.add(Errors.Area.PLAY, "Konto jest używane gdzie indziej", account = account?.name.orEmpty(), title = current?.title.orEmpty())
+        app.monitor.say(Blame.ACCOUNT, tr(R.string.account_elsewhere_dot))
+        app.errors.add(Errors.Area.PLAY, tr(R.string.account_elsewhere), account = account?.name.orEmpty(), title = current?.title.orEmpty())
         feed.close(player)
         handler.removeCallbacksAndMessages(RETRY)
         handler.removeCallbacks(slow)
         ui.say("")
         ui.closePanel()
         ui.show(PlayerUi.Mode.HIDDEN)
-        ui.ask("Konto jest używane gdzie indziej.", "Zamknij odtwarzanie na innym urządzeniu lub w innej aplikacji i spróbuj ponownie.",
-            "Ponów" to { ui.closeAsk(); checked = false; waited = false; retries = 0; reopen(0) }, "Wróć" to { finish() })
+        ui.ask(tr(R.string.account_elsewhere_dot), tr(R.string.account_elsewhere_note),
+            tr(R.string.retry) to { ui.closeAsk(); checked = false; waited = false; retries = 0; reopen(0) }, tr(R.string.back) to { finish() })
     }
 
     /** Only what has really started goes to "recently played". */
@@ -447,7 +449,7 @@ class PlayerActivity : Activity() {
 
     /** The randomly picked item does not work: the next one may be of another type, so the player opens again. */
     private fun nextRandom() {
-        ui.say("Nie działa, losuję następną…")
+        ui.say(tr(R.string.draw_next))
         feed.close(player)
         app.net {
             val ok = Play.nextSpare(app)
@@ -458,21 +460,21 @@ class PlayerActivity : Activity() {
     private val minute = Runnable { counted = true; markPlayed() }
     private val settled = Runnable { retries = 0; checked = false; waited = false }
 
-    private fun hint() = if (PlayQueue.isLive && PlayQueue.size > 1) "\nGóra i dół zmieniają kanał." else ""
+    private fun hint() = if (PlayQueue.isLive && PlayQueue.size > 1) tr(R.string.zap_hint) else ""
 
     /** The channel has neither started nor reported an error: after 8 s it is clear that the remote is not to blame. */
-    private val slow = Runnable { if (PlayQueue.isLive && !started && !ui.asking && app.vpn.connected) ui.say("Kanał długo się nie odzywa. Czekam dalej…" + hint()) }
+    private val slow = Runnable { if (PlayQueue.isLive && !started && !ui.asking && app.vpn.connected) ui.say(tr(R.string.channel_slow) + hint()) }
 
     /** The server returned something that is not a stream, usually a page with a message. Repeating will not change that. */
     private fun broken(e: PlaybackException) = e.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED || e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
 
     private fun reason(e: PlaybackException) = when (e.errorCode) {
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> if (PlayQueue.isLive) "Ten kanał teraz nie nadaje." else "Serwer nie podał filmu."
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Serwer odmówił. Pozycja może być niedostępna albo konto gra już na innym urządzeniu."
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Serwer nie odpowiada."
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> if (PlayQueue.isLive) tr(R.string.channel_off) else tr(R.string.no_film)
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> tr(R.string.server_refused)
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> tr(R.string.server_silent_dot)
         PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "Ta przystawka nie odtwarza tego formatu."
-        else -> "Nie udało się odtworzyć (${e.errorCodeName})."
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> tr(R.string.format_unsupported)
+        else -> tr(R.string.play_failed, e.errorCodeName)
     }
 
     // --- versions and sources ---
@@ -492,7 +494,7 @@ class PlayerActivity : Activity() {
         val next = spareSource?.takeIf { PlayQueue.isLive && app.vpn.connected } ?: return false
         Log.i("SzybkaTV", "Zapasowe źródło ${tried.size + 1} z ${versions.size}")
         feed.close(player)
-        notice = "Łączę z innym źródłem tego kanału…"
+        notice = tr(R.string.other_source)
         ui.say(notice)
         PlayQueue.replace(PlayQueue.index, next.id)
         go(PlayQueue.index, backup = true)
@@ -508,7 +510,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun versionPanel() {
-        val rows = arrayListOf(Choice(if (PlayQueue.isLive) "Źródło" else "Wersja"))
+        val rows = arrayListOf(Choice(if (PlayQueue.isLive) tr(R.string.source) else tr(R.string.version)))
         for (v in versions) rows += Choice(versionName(v), v.id == playingId) { ui.closePanel(); touch(); if (v.id != playingId) useVersion(v) }
         ui.panel(rows)
     }
@@ -530,7 +532,7 @@ class PlayerActivity : Activity() {
             app.ui {
                 if (player == null || PlayQueue.index != index) return@ui
                 if (movie == null && same < 0 && stopped) reopen(0)
-                if (movie == null && same < 0) return@ui Toast.makeText(this, "Ta wersja nie ma tego odcinka", Toast.LENGTH_LONG).show()
+                if (movie == null && same < 0) return@ui Toast.makeText(this, tr(R.string.version_no_episode), Toast.LENGTH_LONG).show()
                 save(); feed.close(player); current = null; paused = false
                 if (movie != null) { PlayQueue.replace(index, movie); go(index, at) }
                 else { PlayQueue.vod(Play.queue(v, all!!), same, ask = false); go(same, at) }
@@ -602,13 +604,13 @@ class PlayerActivity : Activity() {
         val all = options(if (kind == "a") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT)
         fun pick(code: String) { app.settings.setTrack(kind, trackKey, code); wanted = ""; chooseTracks(); ui.closePanel(); touch() }
         val rows = ArrayList<Choice>()
-        rows += Choice(if (kind == "a") "Dźwięk" else "Napisy")
-        if (kind == "t") rows += Choice("Wyłączone", all.none { it.on }) { pick("off") }
+        rows += Choice(if (kind == "a") tr(R.string.sound) else tr(R.string.subtitles))
+        if (kind == "t") rows += Choice(tr(R.string.off_cap), all.none { it.on }) { pick("off") }
         for (i in Tracks.order(all.map { it.track })) TrackChooser.name(all, i).let { n -> rows += Choice(n, all[i].on) { pick(n) } }
-        if (all.isEmpty()) rows += Choice(if (kind == "a") "Tylko jedna ścieżka" else "Ta pozycja nie ma napisów")
+        if (all.isEmpty()) rows += Choice(if (kind == "a") tr(R.string.one_track) else tr(R.string.no_subtitles))
         if (kind == "t") {
-            rows += Choice("Rozmiar napisów")
-            listOf("Małe", "Średnie", "Duże").forEachIndexed { i, n -> rows += Choice(n, app.settings.subtitleSize == i) { app.settings.subtitleSize = i; subtitles(); trackPanel("t"); touch() } }
+            rows += Choice(tr(R.string.subtitle_size))
+            listOf(tr(R.string.small_cap), tr(R.string.medium_cap), tr(R.string.large_cap)).forEachIndexed { i, n -> rows += Choice(n, app.settings.subtitleSize == i) { app.settings.subtitleSize = i; subtitles(); trackPanel("t"); touch() } }
         }
         ui.panel(rows)
     }
@@ -620,22 +622,22 @@ class PlayerActivity : Activity() {
         val item = current ?: return
         val audio = options(C.TRACK_TYPE_AUDIO); val text = options(C.TRACK_TYPE_TEXT)
         val a = audio.indexOfFirst { it.on }; val t = text.indexOfFirst { it.on }
-        val sound = if (a >= 0) Tracks.name(audio[a].track) else "brak"
-        val right = listOf<Pair<String, () -> Unit>>("Sieć" to ::network, "Dźwięk: $sound" to { trackPanel("a") }, "Napisy: ${if (t >= 0) Tracks.name(text[t].track) else "wyłączone"}" to { trackPanel("t") }) +
-            (versions.firstOrNull { it.id == playingId }?.let { listOf<Pair<String, () -> Unit>>("${if (PlayQueue.isLive) "Źródło" else "Wersja"}: ${versionName(it)}" to ::versionPanel) } ?: emptyList())
+        val sound = if (a >= 0) Tracks.name(audio[a].track) else tr(R.string.none)
+        val right = listOf<Pair<String, () -> Unit>>(tr(R.string.network) to ::network, tr(R.string.sound_one, sound) to { trackPanel("a") }, tr(R.string.subtitles_one, if (t >= 0) Tracks.name(text[t].track) else tr(R.string.off_low)) to { trackPanel("t") }) +
+            (versions.firstOrNull { it.id == playingId }?.let { listOf<Pair<String, () -> Unit>>("${if (PlayQueue.isLive) tr(R.string.source) else tr(R.string.version)}: ${versionName(it)}" to ::versionPanel) } ?: emptyList())
         val height = p.videoSize.height
         val quality = when { height <= 0 -> ""; height >= 1600 -> "4K"; height >= 1000 -> "FHD"; height >= 700 -> "HD"; else -> "SD" }
         val part = item.part
         val count = if (part == null) 0 else (0 until PlayQueue.size).count { PlayQueue.peek(it)?.part?.season == part.season }
         ui.title.text = item.title
-        ui.data.text = listOf(if (part != null) "Odcinek ${part.number} z $count" else item.item?.year?.takeIf { it > 0 }?.toString().orEmpty(), part?.title.orEmpty(), quality, if (a >= 0) sound else "")
+        ui.data.text = listOf(if (part != null) tr(R.string.episode_of, part.number, count) else item.item?.year?.takeIf { it > 0 }?.toString().orEmpty(), part?.title.orEmpty(), quality, if (a >= 0) sound else "")
             .filter { it.isNotEmpty() }.joinToString("  ·  ")
-        val star: Pair<String, () -> Unit>? = if (item.show == null && item.item == null) null else (if (favourite) "★ W ulubionych" else "☆ Do ulubionych") to ::toggleFavourite
+        val star: Pair<String, () -> Unit>? = if (item.show == null && item.item == null) null else (if (favourite) tr(R.string.fav_on_button) else tr(R.string.fav_add_button)) to ::toggleFavourite
         if (PlayQueue.isLive) ui.buttons(listOfNotNull(
-            "Poprzedni kanał" to ::previousChannel, "Program dnia" to ::dayPanel, "Program TV" to ::allGuide, star), right, 0)
+            tr(R.string.previous_channel) to ::previousChannel, tr(R.string.day_guide) to ::dayPanel, tr(R.string.tv_guide) to ::allGuide, star), right, 0)
         else ui.buttons(listOfNotNull<Pair<String, () -> Unit>>(
-            "−10 s" to { jump(-10_000) }, (if (p.playWhenReady) "Pauza" else "Odtwórz") to { togglePause() }, "+30 s" to { jump(30_000) },
-            "Od początku" to { seeker.reset(); ui.seekingDone(); p.seekTo(0); startAt = 0; touch() }, if (hasNext) "Następny odcinek" to { choose(PlayQueue.index + 1) } else null, star), right, 1)
+            "−10 s" to { jump(-10_000) }, (if (p.playWhenReady) tr(R.string.pause) else tr(R.string.play)) to { togglePause() }, "+30 s" to { jump(30_000) },
+            tr(R.string.from_start) to { seeker.reset(); ui.seekingDone(); p.seekTo(0); startAt = 0; touch() }, if (hasNext) tr(R.string.next_episode) to { choose(PlayQueue.index + 1) } else null, star), right, 1)
     }
 
     private val hide = Runnable { if (!seeker.active && !ui.panelOpen && !ui.asking && (PlayQueue.isLive || player?.playWhenReady == true)) ui.show(PlayerUi.Mode.HIDDEN) }
@@ -667,7 +669,7 @@ class PlayerActivity : Activity() {
         val at = position()
         ui.time.text = Seek.time(at)
         ui.total.text = if (dur > 0) Seek.time(dur) else ""
-        ui.end.text = if (dur > 0) "koniec o ${hour(System.currentTimeMillis() + dur - at)}" else ""
+        ui.end.text = if (dur > 0) tr(R.string.ends_at, hour(System.currentTimeMillis() + dur - at)) else ""
         ui.bar.show(if (dur > 0) at.toFloat() / dur else 0f)
         ui.bar.ready = if (dur > 0) feed.ready(p).toFloat() / dur else 0f
         ui.bar.visibility = android.view.View.VISIBLE
@@ -708,9 +710,9 @@ class PlayerActivity : Activity() {
         val at = System.currentTimeMillis()
         val list = day.filter { it.end > at }
         val now = list.firstOrNull()?.takeIf { it.start <= at }
-        ui.programme.text = if (now != null) "${hours(now)}   ${now.title}" else note.ifEmpty { "Brak programu" }
+        ui.programme.text = if (now != null) "${hours(now)}   ${now.title}" else note.ifEmpty { tr(R.string.guide_none) }
         ui.bar.show(now?.part(at) ?: 0f)
-        ui.next.text = list.drop(if (now != null) 1 else 0).take(2).joinToString("  ·  ") { "${hour(it.start)} ${it.title}" }.let { if (it.isEmpty()) "" else "Następnie: $it" }
+        ui.next.text = list.drop(if (now != null) 1 else 0).take(2).joinToString("  ·  ") { "${hour(it.start)} ${it.title}" }.let { if (it.isEmpty()) "" else tr(R.string.then, it) }
     }
 
     private fun switchTo(i: Int) {
@@ -726,7 +728,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun previousChannel() {
-        if (previous < 0 || previous == PlayQueue.index) return Toast.makeText(this, "Nie było jeszcze innego kanału", Toast.LENGTH_SHORT).show()
+        if (previous < 0 || previous == PlayQueue.index) return Toast.makeText(this, tr(R.string.no_previous), Toast.LENGTH_SHORT).show()
         val to = previous
         previous = PlayQueue.index
         backWorks = false
@@ -746,14 +748,14 @@ class PlayerActivity : Activity() {
 
     private fun dayPanel() {
         val at = System.currentTimeMillis()
-        val rows = arrayListOf(Choice("Program dnia"))
+        val rows = arrayListOf(Choice(tr(R.string.day_guide)))
         for (x in day) rows += Choice("${hour(x.start)}  ${x.title}", x.start <= at && x.end > at) {
-            val b = AlertDialog.Builder(this).setTitle(x.title).setMessage("${hours(x)}\n\n${x.text.ifEmpty { "Brak opisu." }}")
+            val b = AlertDialog.Builder(this).setTitle(x.title).setMessage("${hours(x)}\n\n${x.text.ifEmpty { tr(R.string.description_none) }}")
             current?.item?.takeIf { x.start > System.currentTimeMillis() }?.let { i -> Play.reminder(this, i.key, i.name, x.title, x.start, x.end).let { (name, act) -> b.setPositiveButton(name) { _, _ -> act() } } }
             b.show()
         }
-        if (day.isEmpty()) rows += Choice("Brak programu")
-        rows += Choice("Program wszystkich kanałów", false) { allGuide() }
+        if (day.isEmpty()) rows += Choice(tr(R.string.guide_none))
+        rows += Choice(tr(R.string.guide_all), false) { allGuide() }
         ui.panel(rows)
     }
 
@@ -776,7 +778,7 @@ class PlayerActivity : Activity() {
                 if (player == null) return@ui
                 val tiles = ArrayList<EpisodeTile>()
                 val s = seasons.indexOf(season)
-                fun other(n: Int, title: String) { tiles += EpisodeTile(Item(0, 0, Kind.SERIES, title, "", 0, 0, 0f, "", "", "", "", "", "", false, 0, 0, 0, false, "", emptyList(), -1), "pokaż odcinki", false) { episodes(n); ui.focusEpisodes() } }
+                fun other(n: Int, title: String) { tiles += EpisodeTile(Item(0, 0, Kind.SERIES, title, "", 0, 0, 0f, "", "", "", "", "", "", false, 0, 0, 0, false, "", emptyList(), -1), tr(R.string.show_episodes), false) { episodes(n); ui.focusEpisodes() } }
                 if (s > 0) other(seasons[s - 1], "‹ ${SeasonsView.name(seasons[s - 1])}")
                 for ((i, x) in mine) {
                     val part = x.part!!
@@ -784,7 +786,7 @@ class PlayerActivity : Activity() {
                     val now = i == PlayQueue.index
                     val at = if (now) position() else pos
                     val e = Episode(part.season, part.number, part.title, part.url, part.key, "", "", at, if (now) player!!.duration.coerceAtLeast(0) else dur, seen, image = part.image)
-                    tiles += EpisodeTile(SeasonsView.asItem(e, x.show, count, total), if (now) "teraz odtwarzany" else SeasonsView.note(e), now) {
+                    tiles += EpisodeTile(SeasonsView.asItem(e, x.show, count, total), if (now) tr(R.string.playing_now) else SeasonsView.note(e), now) {
                         if (now) ui.show(PlayerUi.Mode.HIDDEN) else { ui.show(PlayerUi.Mode.HIDDEN); choose(i) }
                     }
                 }
@@ -807,8 +809,8 @@ class PlayerActivity : Activity() {
         val secs = (left - 5_000 + 999) / 1000
         if (secs <= 0) return advance()
         val next = PlayQueue.peek(PlayQueue.index + 1) ?: return
-        ui.card("Następny odcinek za $secs s", listOf(next.episode, next.part?.title.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  "),
-            "Odtwórz teraz" to ::advance, "Anuluj" to { cardOff = true; ui.closeCard() })
+        ui.card(tr(R.string.next_in, secs), listOf(pl.szybkatv.core.EpisodeText.shown(next.episode), next.part?.title.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  "),
+            tr(R.string.play_now) to ::advance, tr(R.string.cancel) to { cardOff = true; ui.closeCard() })
     }
 
     /** End of a film or an episode. */
@@ -841,7 +843,7 @@ class PlayerActivity : Activity() {
 
     private fun jump(by: Long) {
         val p = player ?: return
-        if (!p.isCurrentMediaItemSeekable) return Toast.makeText(this, "Tego strumienia nie da się przewijać", Toast.LENGTH_SHORT).show()
+        if (!p.isCurrentMediaItemSeekable) return Toast.makeText(this, tr(R.string.no_seeking), Toast.LENGTH_SHORT).show()
         seeker.by(by, position()); touch()
     }
 
@@ -853,7 +855,7 @@ class PlayerActivity : Activity() {
         if (!seeker.active) {
             if (p.playbackState == Player.STATE_IDLE || p.duration <= 0 && !p.isCurrentMediaItemSeekable) return
             if (!p.isCurrentMediaItemSeekable) {
-                ui.say("Tego strumienia nie da się przewijać.")
+                ui.say(tr(R.string.no_seeking_dot))
                 handler.postDelayed({ if (p.playbackState == Player.STATE_READY) ui.say("") }, 2500)
                 return
             }
@@ -866,15 +868,15 @@ class PlayerActivity : Activity() {
     override fun onWindowFocusChanged(on: Boolean) { super.onWindowFocusChanged(on); if (!on && player != null) seeker.release() }
 
     private fun blocked() = when (app.vpn.state) {
-        Vpn.State.CHECKING -> "Sprawdzam Surfsharka…"
-        Vpn.State.NOT_SURFSHARK -> "VPN działa, ale to nie Surfshark.\nOdtwarzanie jest zablokowane."
-        Vpn.State.OTHER_VPN -> "Usuń inne aplikacje VPN."
-        Vpn.State.NOT_INSTALLED -> "Surfshark nie jest zainstalowany."
-        else -> "Surfshark jest rozłączony.\nOdtwarzanie wróci, gdy tylko się połączy."
+        Vpn.State.CHECKING -> tr(R.string.vpn_checking)
+        Vpn.State.NOT_SURFSHARK -> tr(R.string.vpn_not_surfshark)
+        Vpn.State.OTHER_VPN -> tr(R.string.vpn_remove_other)
+        Vpn.State.NOT_INSTALLED -> tr(R.string.vpn_not_installed)
+        else -> tr(R.string.vpn_disconnected_note)
     }
 
     private fun menu() {
-        AlertDialog.Builder(this).setItems(arrayOf("Dopasowanie obrazu", "Połącz ponownie", "Sieć: ostatnie 30 minut")) { _, i ->
+        AlertDialog.Builder(this).setItems(arrayOf(tr(R.string.picture_fit), tr(R.string.reconnect), tr(R.string.network_30))) { _, i ->
             if (i == 1) { retries = 0; reopen(0) }
             else if (i == 2) network()
             else view.resizeMode = when (view.resizeMode) {

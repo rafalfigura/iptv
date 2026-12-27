@@ -7,10 +7,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.TextView
+import pl.szybkatv.R
 import pl.szybkatv.data.Checkup
 import pl.szybkatv.data.Errors
 import pl.szybkatv.data.Halted
 import pl.szybkatv.data.Monitor
+import pl.szybkatv.tr
 
 /** What was played lately, with every break and whose fault it was. OK shows the details. */
 class AnalysisActivity : Activity() {
@@ -24,10 +26,10 @@ class AnalysisActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        check = button("Sprawdź teraz", ::checkNow)
-        val clear = button("Wyczyść") {
-            AlertDialog.Builder(this).setTitle("Wyczyścić analizę odtwarzania?").setMessage("Historia błędów i historia oglądania zostają.")
-                .setPositiveButton("Wyczyść") { _, _ -> app.read { app.monitor.clear(); app.ui { check.requestFocus(); load() } } }.setNegativeButton("Anuluj", null).show()
+        check = button(tr(R.string.check_now), ::checkNow)
+        val clear = button(tr(R.string.clear)) {
+            AlertDialog.Builder(this).setTitle(tr(R.string.ana_clear_ask)).setMessage(tr(R.string.ana_clear_note))
+                .setPositiveButton(tr(R.string.clear)) { _, _ -> app.read { app.monitor.clear(); app.ui { check.requestFocus(); load() } } }.setNegativeButton(tr(R.string.cancel), null).show()
         }
         summary = label("", 15f, lines = 3)
         chart = NetChart(this)
@@ -40,14 +42,14 @@ class AnalysisActivity : Activity() {
             setPadding(dp(30), dp(18), dp(30), dp(12))
             addView(row().apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                addView(label("Analiza odtwarzania", 18f, bold = true), params(0, WRAP, 1f))
-                addView(button("Zapytania") { net = NetPanel(this@AnalysisActivity).show() }, params(WRAP, WRAP, right = dp(6)))
+                addView(label(tr(R.string.analysis), 18f, bold = true), params(0, WRAP, 1f))
+                addView(button(tr(R.string.requests)) { net = NetPanel(this@AnalysisActivity).show() }, params(WRAP, WRAP, right = dp(6)))
                 addView(check, params(WRAP, WRAP, right = dp(6)))
                 addView(clear)
             })
             addView(summary, params(MATCH, WRAP, top = dp(8), left = dp(4)))
             addView(chart, params(MATCH, dp(220), top = dp(8), bottom = dp(8)))
-            addView(label("Ostatnio odtwarzane. OK pokazuje każdą przerwę i jej winnego.", 13f, DIM, lines = 2), params(MATCH, WRAP, bottom = dp(4), left = dp(4)))
+            addView(label(tr(R.string.ana_hint), 13f, DIM, lines = 2), params(MATCH, WRAP, bottom = dp(4), left = dp(4)))
             addView(list, params(MATCH, 0, 1f))
         })
         check.requestFocus()
@@ -74,14 +76,14 @@ class AnalysisActivity : Activity() {
     private fun checkNow() {
         if (checking) return
         checking = true
-        check.text = "Sprawdzam…"
+        check.text = tr(R.string.checking)
         app.net {
-            val text = try { Checkup.run(app, app.db.sources().filter { !app.settings.paused(it.id) }) } catch (e: Halted) { "Sprawdzanie przerwało odtwarzanie." }
+            val text = try { Checkup.run(app, app.db.sources().filter { !app.settings.paused(it.id) }) } catch (e: Halted) { tr(R.string.ana_interrupted) }
             app.ui {
                 checking = false
                 if (isDestroyed) return@ui
-                check.text = "Sprawdź teraz"
-                Dialogs.long(this, "Stan połączenia", text)
+                check.text = tr(R.string.check_now)
+                Dialogs.long(this, tr(R.string.connection_state), text)
             }
         }
     }

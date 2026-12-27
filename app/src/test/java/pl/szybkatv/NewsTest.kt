@@ -37,7 +37,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** The list of channels over the picture, descriptions of episodes, ratings and opening from stored data. Everything here is made up; SHOTS=directory saves pictures. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NewsTest {
     private val app = RuntimeEnvironment.getApplication() as App

@@ -2,6 +2,8 @@ package pl.szybkatv.core
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 /** A DNS question for an IPv4 address and reading the answer; without networking, so that a test can check it. */
 object DnsPacket {
@@ -13,11 +15,11 @@ object DnsPacket {
         two(id); two(0x0100); two(1); two(0); two(0); two(0)
         for (label in host.trimEnd('.').split('.')) {
             val b = label.toByteArray(Charsets.US_ASCII)
-            if (b.isEmpty() || b.size > 63) throw IOException("Zły adres serwera")
+            if (b.isEmpty() || b.size > 63) throw IOException(tr(R.string.bad_server_address))
             o.write(b.size); o.write(b)
         }
         o.write(0); two(A); two(IN)
-        if (o.size() > 12 + 255 + 4) throw IOException("Zły adres serwera")
+        if (o.size() > 12 + 255 + 4) throw IOException(tr(R.string.bad_server_address))
         return o.toByteArray()
     }
 
@@ -31,14 +33,14 @@ object DnsPacket {
         val found = ArrayList<ByteArray>()
         var ttl = Int.MAX_VALUE
         var at = question.size
-        fun two(i: Int): Int { if (i + 2 > size) throw IOException("Ucięta odpowiedź DNS"); return (p[i].toInt() and 255 shl 8) or (p[i + 1].toInt() and 255) }
+        fun two(i: Int): Int { if (i + 2 > size) throw IOException(tr(R.string.dns_cut)); return (p[i].toInt() and 255 shl 8) or (p[i + 1].toInt() and 255) }
         val truncated = flags and 2 != 0
         if (!truncated) repeat(two(6)) {
             at = skipName(p, size, at)
             val type = two(at)
             val length = two(at + 8)
             if (type == A && two(at + 2) == IN && length == 4) {
-                if (at + 14 > size) throw IOException("Ucięta odpowiedź DNS")
+                if (at + 14 > size) throw IOException(tr(R.string.dns_cut))
                 ttl = minOf(ttl, if (p[at + 4] < 0) 0 else (two(at + 4) shl 16) or two(at + 6))
                 found += p.copyOfRange(at + 10, at + 14)
             }
@@ -57,7 +59,7 @@ object DnsPacket {
             if (n >= 0xC0) return at + 2
             at += n + 1
         }
-        throw IOException("Ucięta odpowiedź DNS")
+        throw IOException(tr(R.string.dns_cut))
     }
 
     private const val A = 1

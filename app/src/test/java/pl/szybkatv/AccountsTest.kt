@@ -20,7 +20,7 @@ import java.io.File
 
 /** Several accounts: marks on tiles, switching one off, language marks only, and carrying the settings to another device. */
 @RunWith(RobolectricTestRunner::class)
-@Setup(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Setup(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 class AccountsTest {
     private val app = RuntimeEnvironment.getApplication() as App
     private val db get() = app.db

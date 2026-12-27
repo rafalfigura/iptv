@@ -15,11 +15,13 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import pl.szybkatv.R
 import pl.szybkatv.core.TypeKey
 import pl.szybkatv.core.Kind
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Query
+import pl.szybkatv.tr
 
 /** Home screen: the top bar, and below it rows or search results. */
 class MainActivity : Activity() {
@@ -52,15 +54,15 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFF3A1D22.toInt())
             setPadding(dp(30), dp(2), dp(26), dp(2))
             addView(label("", 14f), params(0, WRAP, 1f))
-            addView(button("Otwórz Surfshark") { Status.openVpn(this@MainActivity) }.apply { textSize = 13f })
+            addView(button(tr(R.string.open_surfshark)) { Status.openVpn(this@MainActivity) }.apply { textSize = 13f })
             visible(false)
         }
         status = label("", 13f, ACCENT).apply { setPadding(dp(30), dp(4), dp(30), 0); visible(false) }
         empty = label("", 17f, DIM, lines = 0).apply { gravity = android.view.Gravity.CENTER; setPadding(dp(80), 0, dp(80), 0); visible(false) }
-        blank = button("Otwórz ustawienia") { openAccounts() }.apply { visible(false) }
+        blank = button(tr(R.string.open_settings)) { openAccounts() }.apply { visible(false) }
         rows = RowsView(this, RowActions(::open, ::hold, ::random, ::holdRow,
             { r -> startActivity(Intent(this, GridActivity::class.java).putExtra("kind", r.category?.kind ?: app.settings.type)
-                .putExtra("category", r.category?.id ?: when (r.id) { "recent" -> Query.RECENT; "fav" -> Query.FAVOURITES; "watch" -> Query.WATCH; else -> Query.ADDED }).putExtra("title", r.category?.name ?: if (r.id == "watch") "Do obejrzenia" else r.title)) },
+                .putExtra("category", r.category?.id ?: when (r.id) { "recent" -> Query.RECENT; "fav" -> Query.FAVOURITES; "watch" -> Query.WATCH; else -> Query.ADDED }).putExtra("title", r.category?.name ?: if (r.id == "watch") tr(R.string.watchlist) else r.title)) },
             { startActivity(Intent(this, CategoriesActivity::class.java)) }, { GuideActivity.open(this) }))
         results = SearchPane(this, ::showPerson) { seenVersion = -1 }.apply { visible(false) }
         bar.search.run {
@@ -175,12 +177,15 @@ class MainActivity : Activity() {
 
     private fun showStatus(text: String) { status.text = text; status.visible(text.isNotEmpty()) }
 
+    /** The status line belongs to the installation. */
+    private var installing = false
+
     private fun showUpdate() {
         val u = app.updater
         val on = u.step == pl.szybkatv.data.Updater.Step.READY
         if (!on && bar.update.isFocused) bar.types.selected?.requestFocus()
         bar.update.visible(on)
-        if (u.step == pl.szybkatv.data.Updater.Step.INSTALLING) showStatus(u.saying) else if (status.text.startsWith("Instaluję")) showStatus("")
+        if (u.step == pl.szybkatv.data.Updater.Step.INSTALLING) { installing = true; showStatus(u.saying) } else if (installing) { installing = false; showStatus("") }
     }
 
     /** The state of every account with its description; the check runs again at once. */
@@ -201,8 +206,8 @@ class MainActivity : Activity() {
         bar.iptv.visible(iptv.isNotEmpty())
         val off = !ok && !wait
         if (off) (warning.getChildAt(0) as TextView).text = when (app.vpn.state) {
-            pl.szybkatv.data.Vpn.State.DISCONNECTED -> "Surfshark rozłączony. Odtwarzanie i pobieranie są wstrzymane."
-            else -> "Surfshark: $vpn. Odtwarzanie i pobieranie są wstrzymane."
+            pl.szybkatv.data.Vpn.State.DISCONNECTED -> tr(R.string.paused_disconnected)
+            else -> tr(R.string.paused_other, vpn)
         }
         if (!off && warning.hasFocus()) rows.focusFirst()
         warning.visible(off)
@@ -259,7 +264,7 @@ class MainActivity : Activity() {
                 "recent" -> if (h.recent.isNotEmpty()) list += Row(id, e.name, Look.RECENT, items = h.recent, notes = h.recent.map(Tile::progress), key = e.key).apply { now = h.now }
                 "fav" -> if (h.favourites.isNotEmpty()) list += Row(id, e.name, Look.RECENT, items = h.favourites, notes = h.favourites.map(Tile::progress), key = e.key).apply { now = h.now }
                 "watch" -> if (h.watch.isNotEmpty()) list += Row(id, "${e.name} (${e.count})", Look.RECENT, items = h.watch, notes = h.watch.map(Tile::progress), key = e.key, name = e.name)
-                Row.TODAY -> list += Row(id, e.name, Look.TODAY, items = h.today, notes = h.today.map { listOf(if (it.kind == Kind.MOVIE) "Film na dziś" else "Serial na dziś", Tile.meta(it)).filter { t -> t.isNotEmpty() }.joinToString("  ·  ") }, key = e.key)
+                Row.TODAY -> list += Row(id, e.name, Look.TODAY, items = h.today, notes = h.today.map { listOf(if (it.kind == Kind.MOVIE) tr(R.string.movie_for_today) else tr(R.string.series_for_today), Tile.meta(it)).filter { t -> t.isNotEmpty() }.joinToString("  ·  ") }, key = e.key)
                 "added" -> if (h.added.isNotEmpty()) list += Row(id, e.name, Look.POSTER, items = h.added, notes = h.added.map(Tile::added), key = e.key)
             }
         }
@@ -274,12 +279,12 @@ class MainActivity : Activity() {
         blank.visible(!any && sources <= 0)
         if (blank.isShown && (currentFocus == null || rows.hasFocus())) blank.requestFocus()
         empty.text = when {
-            app.isImporting -> "Lista jeszcze się wczytuje…"
-            sources == 0 -> "Dodaj konto w ustawieniach."
-            sources < 0 -> "Wszystkie konta są wyłączone, więc ich filmy i kanały są ukryte. Włącz konto w ustawieniach."
-            !app.vpn.connected -> "Lista wczyta się po połączeniu z Surfsharkiem."
-            q.regions.isNotEmpty() || q.minQuality > 0 -> "Nic nie pasuje do wybranych języków i jakości. Zmień je w ustawieniach."
-            else -> "Lista jest pusta."
+            app.isImporting -> tr(R.string.list_loading)
+            sources == 0 -> tr(R.string.add_account_hint)
+            sources < 0 -> tr(R.string.all_accounts_off)
+            !app.vpn.connected -> tr(R.string.list_after_vpn)
+            q.regions.isNotEmpty() || q.minQuality > 0 -> tr(R.string.nothing_fits)
+            else -> tr(R.string.list_empty)
         }
         if (first) {
             val from = started; started = 0
@@ -298,7 +303,7 @@ class MainActivity : Activity() {
     private fun lives(r: Row) = r.items.orEmpty().filter { it.kind == Kind.LIVE }.map { it.id }
 
     private fun hold(i: Item, r: Row) {
-        val more = if (r.id != Row.TODAY) emptyList() else listOf("Wylosuj inny na dziś" to {
+        val more = if (r.id != Row.TODAY) emptyList() else listOf(tr(R.string.draw_other) to {
             val q = Home.query(app.settings)
             app.read { Home.today(app.db, app.settings, q, i.kind, redraw = true); app.ui { reload(keep = true) } }
             Unit

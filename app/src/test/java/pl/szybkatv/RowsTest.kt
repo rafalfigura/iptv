@@ -18,7 +18,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-xhdpi")
 class RowsTest {
     private fun tiles(v: View): List<Tile> = if (v is Tile) listOf(v) else if (v is ViewGroup) (0 until v.childCount).flatMap { tiles(v.getChildAt(it)) } else emptyList()
     private fun item(t: Tile) = Tile::class.java.getDeclaredField("item").apply { isAccessible = true }.get(t)

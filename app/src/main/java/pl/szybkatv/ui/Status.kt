@@ -3,18 +3,20 @@ package pl.szybkatv.ui
 import android.app.Activity
 import android.widget.Toast
 import pl.szybkatv.App
+import pl.szybkatv.R
 import pl.szybkatv.data.Vpn
+import pl.szybkatv.tr
 
 /** Short descriptions of problems; an empty text means that everything works. */
 object Status {
     fun vpn(app: App) = when (app.vpn.state) {
         Vpn.State.CONFIRMED -> ""
-        Vpn.State.UNCONFIRMED -> "niepotwierdzony"
-        Vpn.State.CHECKING -> "łączenie…"
-        Vpn.State.NOT_SURFSHARK -> "to inny VPN"
-        Vpn.State.DISCONNECTED -> "rozłączony"
-        Vpn.State.NOT_INSTALLED -> "brak aplikacji"
-        Vpn.State.OTHER_VPN -> "usuń inne VPN"
+        Vpn.State.UNCONFIRMED -> tr(R.string.not_confirmed)
+        Vpn.State.CHECKING -> tr(R.string.connecting_dots)
+        Vpn.State.NOT_SURFSHARK -> tr(R.string.vpn_is_other)
+        Vpn.State.DISCONNECTED -> tr(R.string.vpn_disconnected)
+        Vpn.State.NOT_INSTALLED -> tr(R.string.vpn_no_app)
+        Vpn.State.OTHER_VPN -> tr(R.string.vpn_remove_others)
     }
 
     /** What to call a working connection: its country, or just Surfshark until the country is known. */
@@ -28,6 +30,6 @@ object Status {
 
     fun openVpn(a: Activity) {
         val i = a.app.vpn.launchIntent()
-        if (i != null) a.startActivity(i) else Toast.makeText(a, "Zainstaluj Surfsharka ze Sklepu Play", Toast.LENGTH_LONG).show()
+        if (i != null) a.startActivity(i) else Toast.makeText(a, tr(R.string.vpn_get), Toast.LENGTH_LONG).show()
     }
 }

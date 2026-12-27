@@ -29,6 +29,7 @@ import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Reminder
 import pl.szybkatv.core.Reminding
 import pl.szybkatv.data.Home
+import pl.szybkatv.tr
 
 /**
  * A small card with "Włącz" and "Zamknij", over whatever is on the screen. It never changes the channel by itself and goes away after a minute.
@@ -97,7 +98,7 @@ class ReminderCard(private val app: App) {
         val p = WindowManager.LayoutParams(c.dp(380), WRAP, type, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.END
         p.x = c.dp(26); p.y = c.dp(26)
-        p.title = "Przypomnienie"
+        p.title = tr(R.string.reminder)
         try { w.addView(v, p) } catch (e: RuntimeException) { Log.w("SzybkaTV", "Przypomnienie: ${e.javaClass.simpleName}"); return false }
         view = v; host = a; windows = w
         return true
@@ -122,7 +123,7 @@ class ReminderCard(private val app: App) {
             val all = if (item == null) LongArray(0) else app.db.ids(Home.query(app.settings).with(Kind.LIVE))
             val id = item?.let { i -> if (i.id in all) i.id else app.db.versions(i.id).firstOrNull { it in all } }
             app.ui {
-                if (item == null) Toast.makeText(app, "Nie ma już tego kanału na liście", Toast.LENGTH_LONG).show()
+                if (item == null) Toast.makeText(app, tr(R.string.channel_gone), Toast.LENGTH_LONG).show()
                 else {
                     // Two players would share one queue.
                     player?.leave()
@@ -139,7 +140,7 @@ class ReminderCard(private val app: App) {
         private val since = SystemClock.uptimeMillis()
         /** Keys pressed on this card; anything else belongs to what was under it. */
         private val pressed = HashSet<Int>()
-        private val start = c.button("Włącz") { play(r) }
+        private val start = c.button(tr(R.string.watch_channel)) { play(r) }
 
         init {
             background = c.box(PANEL, 9, 1, CARD)
@@ -148,7 +149,7 @@ class ReminderCard(private val app: App) {
                 addView(c.label(Reminding.words(r, System.currentTimeMillis()), 13f, ACCENT, bold = true))
                 addView(c.label(r.title, 18f, lines = 2, bold = true), params(MATCH, WRAP, top = dp(2)))
                 addView(c.label("${Airings.hour(r.start)}–${Airings.hour(r.stop)}  ·  ${r.channel}", 13f, DIM), params(MATCH, WRAP, top = dp(2), bottom = dp(12)))
-                addView(c.row().apply { addView(start, params(WRAP, WRAP, right = dp(8))); addView(c.button("Zamknij") { dismiss(r) }) })
+                addView(c.row().apply { addView(start, params(WRAP, WRAP, right = dp(8))); addView(c.button(tr(R.string.close)) { dismiss(r) }) })
             })
             post { start.requestFocus() }
         }
@@ -182,9 +183,9 @@ object Overlay {
     fun explain(a: Activity) {
         if (allowed(a) || a.app.reminders.explained || a.isFinishing) return
         a.app.reminders.explained = true
-        AlertDialog.Builder(a).setTitle("Przypominać także w innych aplikacjach?")
-            .setMessage("Android wymaga na to zgody. Bez niej przypomnienie zobaczysz tylko w Szybkiej TV. Zgodę można też dać później, w Ustawieniach pod „Przypomnienia”.")
-            .setPositiveButton("Otwórz ustawienia") { _, _ -> open(a) }.setNegativeButton("Nie teraz", null).show()
+        AlertDialog.Builder(a).setTitle(tr(R.string.overlay_ask))
+            .setMessage(tr(R.string.overlay_note))
+            .setPositiveButton(tr(R.string.open_settings)) { _, _ -> open(a) }.setNegativeButton(tr(R.string.not_now), null).show()
     }
 
     /** Some boxes have no such screen, and then only a computer can give the permission. */
@@ -192,7 +193,7 @@ object Overlay {
         val uri = Uri.parse("package:${a.packageName}")
         for (i in listOf(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)))
             try { return a.startActivity(i) } catch (e: ActivityNotFoundException) { } catch (e: SecurityException) { }
-        AlertDialog.Builder(a).setTitle("Ten telewizor nie ma takiego ustawienia")
-            .setMessage("Zgodę można dać z komputera, przez adb:\n\nadb shell appops set ${a.packageName} SYSTEM_ALERT_WINDOW allow").setPositiveButton("Zamknij", null).show()
+        AlertDialog.Builder(a).setTitle(tr(R.string.overlay_no_screen))
+            .setMessage(tr(R.string.overlay_adb, a.packageName)).setPositiveButton(tr(R.string.close), null).show()
     }
 }

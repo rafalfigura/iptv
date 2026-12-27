@@ -8,10 +8,12 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Nav
 import pl.szybkatv.data.Episode
 import pl.szybkatv.data.Item
+import pl.szybkatv.tr
 
 /** Seasons one below another and episodes horizontally. Left from the first episode is the last one, as in the rows on the home screen. */
 @SuppressLint("ViewConstructor")
@@ -139,13 +141,15 @@ class SeasonsView(activity: Activity, private val play: (Episode) -> Unit, priva
 
     companion object {
         private val LOOK = Look.RECENT
+        /** Titles that are only a number, in the languages of the providers. */
+        private val PLAIN = listOf("Odcinek", "Episode")
         /** The width of one episode. */
         fun tile(context: android.content.Context) = (context.resources.displayMetrics.widthPixels - context.dp(52)) / LOOK.columns
-        fun name(season: Int) = if (season == 0) "Odcinki specjalne" else "Sezon $season"
+        fun name(season: Int) = if (season == 0) tr(R.string.specials) else tr(R.string.season_n, season)
 
         fun note(e: Episode) = when {
-            e.pos > 0 && e.dur > e.pos -> "zostało ${(e.dur - e.pos + 59_999) / 60_000} min"
-            e.seen -> "✓ obejrzany"
+            e.pos > 0 && e.dur > e.pos -> pl.szybkatv.core.Seek.left(e.dur - e.pos, inside = true)
+            e.seen -> tr(R.string.watched)
             else -> ""
         }
 
@@ -155,7 +159,7 @@ class SeasonsView(activity: Activity, private val play: (Episode) -> Unit, priva
         fun total(all: List<Episode>) = pl.szybkatv.core.EpisodeMatch.running(all.map { it.season to it.number })
 
         /** An episode as an item, so that the same tile draws it; number -1 means that it has only its own picture. */
-        fun asItem(e: Episode, show: Item?, count: Int, total: Int) = Item(0, 0, Kind.SERIES, if (e.title.isEmpty() || e.title == "Odcinek ${e.number}") "Odcinek ${e.number}" else "${e.number}. ${e.title}", "", 0, 0, 0f, e.image, e.url, "", e.key,
+        fun asItem(e: Episode, show: Item?, count: Int, total: Int) = Item(0, 0, Kind.SERIES, if (e.title.isEmpty() || e.title in PLAIN.map { "$it ${e.number}" }) tr(R.string.episode_n, e.number) else "${e.number}. ${e.title}", "", 0, 0, 0f, e.image, e.url, "", e.key,
             "", "", false, e.pos, e.dur, 0, false, "", emptyList(), -1,
             (if (show != null && show.number > 0) listOf("tmdbs:${show.number}:${e.season}:${e.number}:$count:$total:${e.title}") else emptyList()) + show?.pictures(true).orEmpty())
     }

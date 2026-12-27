@@ -17,6 +17,7 @@ import android.widget.TextView
 import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.data.Query
+import pl.szybkatv.tr
 
 private const val HEIGHT = 40
 
@@ -33,14 +34,14 @@ private val ON_CHIP = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_act
  * and on an already selected type also what OK does there ([again]).
  */
 @SuppressLint("ViewConstructor")
-class TypeSwitch(activity: Activity, private val hint: TextView, private val again: String = "OK: kategorie", private val choose: (Int) -> Unit) : LinearLayout(activity) {
+class TypeSwitch(activity: Activity, private val hint: TextView, private val again: String = tr(R.string.ok_categories), private val choose: (Int) -> Unit) : LinearLayout(activity) {
     private val views = ArrayList<Pair<Int, View>>()
 
     init {
         orientation = HORIZONTAL
         background = activity.box(PANEL)
-        add(activity.label("Wszystko", 13f, bold = true).apply { gravity = Gravity.CENTER; setTextColor(ON_CHIP) }, Query.ANY, "", activity.dp(84))
-        for ((k, icon, name) in listOf(Triple(Kind.LIVE, R.drawable.ic_tv, "TV"), Triple(Kind.MOVIE, R.drawable.ic_film, "Filmy"), Triple(Kind.SERIES, R.drawable.ic_series, "Seriale")))
+        add(activity.label(tr(R.string.everything), 13f, bold = true).apply { gravity = Gravity.CENTER; setTextColor(ON_CHIP) }, Query.ANY, "", activity.dp(84))
+        for ((k, icon, name) in listOf(Triple(Kind.LIVE, R.drawable.ic_tv, "TV"), Triple(Kind.MOVIE, R.drawable.ic_film, tr(R.string.movies)), Triple(Kind.SERIES, R.drawable.ic_series, tr(R.string.series_many))))
             add(ImageView(activity).apply { setImageResource(icon); imageTintList = ON_CHIP; scaleType = ImageView.ScaleType.CENTER }, k, name, activity.dp(46))
     }
 
@@ -49,7 +50,7 @@ class TypeSwitch(activity: Activity, private val hint: TextView, private val aga
     private fun add(v: View, kind: Int, name: String, width: Int) {
         v.isFocusable = true
         v.background = (context as Activity).chip()
-        v.contentDescription = name.ifEmpty { "Wszystko" }
+        v.contentDescription = name.ifEmpty { tr(R.string.everything) }
         v.tag = name
         v.setOnClickListener { choose(kind) }
         v.setOnFocusChangeListener { _, on -> showHint(v, on) }
@@ -105,14 +106,14 @@ class Dot(activity: Activity, private val title: String, onClick: () -> Unit) : 
     fun show(color: Int, problem: String, name: String = title) {
         dot.background = context.box(color, radius = 5)
         text.text = if (problem.isEmpty()) name else "$title: $problem"
-        contentDescription = "$title: ${problem.ifEmpty { if (name == title) "działa" else name }}"
+        contentDescription = "$title: ${problem.ifEmpty { if (name == title) tr(R.string.works) else name }}"
     }
 }
 
 @SuppressLint("ViewConstructor")
 class TopBar(activity: Activity, hint: TextView, menuClick: () -> Unit, choose: (Int) -> Unit, vpnClick: () -> Unit, iptvClick: () -> Unit, updateClick: () -> Unit, settings: () -> Unit) : Strip(activity) {
     val search = EditText(activity).apply {
-        setHint("Szukaj: tytuł, aktor, kanał")
+        setHint(tr(R.string.search_hint))
         setHintTextColor(DIM); setTextColor(TEXT)
         textSize = 14f
         isSingleLine = true
@@ -127,10 +128,10 @@ class TopBar(activity: Activity, hint: TextView, menuClick: () -> Unit, choose: 
     /** Visible only when an account has a problem. */
     val iptv = Dot(activity, "IPTV", iptvClick).apply { visible(false) }
     /** Visible only when the new version has already been downloaded. */
-    val update = Dot(activity, "Nowa wersja", updateClick).apply { show(ACCENT, ""); contentDescription = "Zainstaluj nową wersję"; visible(false) }
+    val update = Dot(activity, tr(R.string.new_version), updateClick).apply { show(ACCENT, ""); contentDescription = tr(R.string.install_new); visible(false) }
     /** Opens the side menu with the names of the rows. */
-    val menu = icon(activity, R.drawable.ic_menu, "Menu", menuClick)
-    private val gear = icon(activity, R.drawable.ic_gear, "Ustawienia", settings)
+    val menu = icon(activity, R.drawable.ic_menu, tr(R.string.menu), menuClick)
+    private val gear = icon(activity, R.drawable.ic_gear, tr(R.string.settings), settings)
 
     private fun icon(activity: Activity, picture: Int, name: String, onClick: () -> Unit) = ImageView(activity).apply {
         setImageResource(picture); imageTintList = ON_CHIP; scaleType = ImageView.ScaleType.CENTER

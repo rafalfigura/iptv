@@ -3,8 +3,10 @@ package pl.szybkatv.data
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.szybkatv.R
 import pl.szybkatv.core.EpisodeText
 import pl.szybkatv.core.Names
+import pl.szybkatv.tr
 
 class Details(val plot: String, val info: String, val episodes: List<Episode>, val cast: List<Person> = emptyList())
 
@@ -21,7 +23,7 @@ object Xtream {
     private fun cast(i: JSONObject) = i.str("cast").ifEmpty { i.str("actors") }.split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(12).map { Person(0, it) }
 
     private fun line(i: JSONObject) = listOf(
-        i.str("genre"), i.str("duration"), i.str("director").let { if (it.isEmpty()) "" else "Reż. $it" },
+        i.str("genre"), i.str("duration"), i.str("director").let { if (it.isEmpty()) "" else tr(R.string.director, it) },
     ).filter { it.isNotEmpty() }.joinToString("  •  ")
 
     fun series(s: Source, id: String, db: Db): Details = read(s, seriesText(s, id), db)

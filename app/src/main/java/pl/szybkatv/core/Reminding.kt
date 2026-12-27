@@ -1,5 +1,8 @@
 package pl.szybkatv.core
 
+import pl.szybkatv.R
+import pl.szybkatv.tr
+
 /** A broadcast the viewer wants to be told about. [key] is the channel; [at] is when to say it. */
 data class Reminder(val key: String, val channel: String, val title: String, val start: Long, val stop: Long, val at: Long, /** The time came, but nobody could see it. */ val missed: Boolean = false) {
     /** The same title may be on many times, so the hour is a part of it. */
@@ -33,6 +36,6 @@ object Reminding {
     fun words(r: Reminder, now: Long): String {
         val left = r.start - now
         val on = -left / Timeline.MINUTE
-        return if (left > 0) "Za ${(left + Timeline.MINUTE - 1) / Timeline.MINUTE} min" else if (on < 1) "Teraz się zaczyna" else "Trwa od $on min"
+        return if (left > 0) tr(R.string.in_minutes, (left + Timeline.MINUTE - 1) / Timeline.MINUTE) else if (on < 1) tr(R.string.starting_now) else tr(R.string.on_for, on)
     }
 }

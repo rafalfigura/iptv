@@ -10,11 +10,13 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
+import pl.szybkatv.R
 import pl.szybkatv.core.Tags
 import pl.szybkatv.data.Accounts
 import pl.szybkatv.data.Draft
 import pl.szybkatv.data.Source
 import pl.szybkatv.data.Unsaved
+import pl.szybkatv.tr
 
 /** Adding and editing an account. Data is saved only when the server accepts it. */
 class SourcesActivity : Activity() {
@@ -35,15 +37,15 @@ class SourcesActivity : Activity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val id = intent.getLongExtra(ID, 0)
         status = label("", 14f, ACCENT, lines = 3)
-        name = field("Nazwa (dowolna)")
-        tag = field("Z nazwy, np. AZJA albo KONT1").apply {
+        name = field(tr(R.string.name_any))
+        tag = field(tr(R.string.tag_hint)).apply {
             filters = arrayOf(android.text.InputFilter { s, a, b, d, x, y -> if (Tags.length(d.substring(0, x) + s.substring(a, b) + d.substring(y)) > Tags.MAX) "" else null })
         }
-        url = field("Adres serwera lub link do listy", InputType.TYPE_TEXT_VARIATION_URI)
-        user = field("Login (jeśli dostawca go podał)")
-        pass = field("Hasło (jeśli dostawca je podał)", InputType.TYPE_TEXT_VARIATION_PASSWORD, secret = true)
-        agent = field("User-Agent (tylko gdy dostawca wymaga)")
-        save = button("Zapisz i wczytaj") { submit() }
+        url = field(tr(R.string.server_or_list), InputType.TYPE_TEXT_VARIATION_URI)
+        user = field(tr(R.string.login_if))
+        pass = field(tr(R.string.password_if), InputType.TYPE_TEXT_VARIATION_PASSWORD, secret = true)
+        agent = field(tr(R.string.agent_if))
+        save = button(tr(R.string.save_and_load)) { submit() }
         setContentView(column().apply {
             setBackgroundColor(BG)
             gravity = Gravity.CENTER_HORIZONTAL
@@ -51,15 +53,15 @@ class SourcesActivity : Activity() {
             addView(ScrollView(context).apply {
                 isFocusable = false; isVerticalScrollBarEnabled = false
                 addView(column().apply {
-                    addView(label(if (id == 0L) "Dodaj konto" else "Edytuj konto", 22f, bold = true), params(MATCH, WRAP, bottom = dp(12)))
-                    for ((text, f) in listOf("Nazwa" to name, "Skrót (do ${Tags.MAX} znaków), widoczny na kafelkach przy kilku kontach" to this@SourcesActivity.tag, "Adres serwera" to url, "Login" to user, "Hasło" to pass, "User-Agent" to agent)) {
+                    addView(label(if (id == 0L) tr(R.string.add_account) else tr(R.string.edit_account), 22f, bold = true), params(MATCH, WRAP, bottom = dp(12)))
+                    for ((text, f) in listOf(tr(R.string.name) to name, tr(R.string.tag_tv, Tags.MAX) to this@SourcesActivity.tag, tr(R.string.server_address) to url, tr(R.string.login) to user, tr(R.string.password) to pass, "User-Agent" to agent)) {
                         addView(label(text, 11f, DIM), params(MATCH, WRAP, bottom = dp(2)))
                         addView(f, params(MATCH, WRAP, bottom = dp(8)))
                     }
                     addView(row().apply {
                         addView(save, params(WRAP, WRAP, right = dp(8)))
-                        addView(button("Wpisz z telefonu") { PhoneActivity.open(this@SourcesActivity, "/account?id=$id"); finish() }, params(WRAP, WRAP, right = dp(8)))
-                        addView(button("Anuluj") { app.unsaved.remove(id); finish() }, params(WRAP, WRAP))
+                        addView(button(tr(R.string.type_phone)) { PhoneActivity.open(this@SourcesActivity, "/account?id=$id"); finish() }, params(WRAP, WRAP, right = dp(8)))
+                        addView(button(tr(R.string.cancel)) { app.unsaved.remove(id); finish() }, params(WRAP, WRAP))
                     }, params(MATCH, WRAP, top = dp(4)))
                     addView(status, params(MATCH, WRAP, top = dp(8)))
                 })
@@ -67,7 +69,7 @@ class SourcesActivity : Activity() {
         })
         fun fill(u: Unsaved) = u.draft.let { d ->
             name.setText(d.name); tag.setText(d.tag); url.setText(d.url); user.setText(d.user); pass.setText(d.pass); agent.setText(d.agent)
-            status.text = "Konto nie zostało zapisane. ${u.reason}"
+            status.text = tr(R.string.account_not_saved, u.reason)
         }
         if (id == 0L) { app.unsaved[0]?.let(::fill); if (app.unsaved[0] == null) url.requestFocus() else save.requestFocus() } else app.read {
             val s = app.db.source(id)
@@ -102,7 +104,7 @@ class SourcesActivity : Activity() {
     private fun submit() {
         val d = Draft(name.text.toString(), url.text.toString(), user.text.toString(), pass.text.toString(), agent.text.toString(), tag.text.toString())
         d.missing().let { if (it.isNotEmpty()) { status.text = it; return } }
-        status.text = "Zapisuję…"
+        status.text = tr(R.string.saving)
         save.isEnabled = false
         Accounts.save(app, old, d) { error -> if (error.isEmpty()) finish() else { status.text = error; save.isEnabled = true } }
     }

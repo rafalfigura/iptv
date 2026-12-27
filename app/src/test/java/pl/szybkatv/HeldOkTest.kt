@@ -15,7 +15,7 @@ import pl.szybkatv.ui.ignoreHeldOk
 
 /** The first menu item is sometimes a removal, so releasing a held OK must not select it. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class HeldOkTest {
     /** Robolectric does not lay out the window by itself, and a list without rows has nothing to select. */
     private fun ready(list: android.widget.ListView) {

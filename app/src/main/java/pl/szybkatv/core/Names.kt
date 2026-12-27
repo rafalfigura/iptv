@@ -23,6 +23,9 @@ class EpisodeInfo(val show: String, val season: Int, val episode: Int, val title
 
 /** Extracts the language, quality, year and clean name from names like "┃PL┃ TVP 1 ᶠᴴᴰ". */
 object Names {
+    /** Stored in the database for things without a category; [pl.szybkatv.data.Category] shows it in the language of the app. */
+    const val NO_CATEGORY = "Bez kategorii"
+
     private val QUALITY = hashMapOf(
         "8K" to 4, "4K" to 4, "UHD" to 4, "2160P" to 4, "3840P" to 4,
         "FHD" to 3, "1080P" to 3, "1080" to 3, "1080I" to 3, "FULLHD" to 3,
@@ -238,7 +241,7 @@ object Names {
                 ?: Regions.byScript(text)
         }
         shown = SPACES.replace(shown, " ").trim { it in DECOR && it !in "()[]." }
-        return CategoryInfo(shown.ifEmpty { raw.trim().ifEmpty { "Bez kategorii" } }, tags.region, tags.quality, ADULT.containsMatchIn(text.lowercase()))
+        return CategoryInfo(shown.ifEmpty { raw.trim().ifEmpty { NO_CATEGORY } }, tags.region, tags.quality, ADULT.containsMatchIn(text.lowercase()))
     }
 
     fun episode(name: String): EpisodeInfo? {

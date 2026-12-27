@@ -11,10 +11,12 @@ import android.text.TextUtils
 import android.util.LruCache
 import android.view.KeyEvent
 import android.view.View
+import pl.szybkatv.R
 import pl.szybkatv.core.Timeline
 import pl.szybkatv.core.Timeline.Place
 import pl.szybkatv.core.Timeline.Slot
 import pl.szybkatv.data.Item
+import pl.szybkatv.tr
 
 /**
  * TV guide grid: channels in rows, time horizontally. One view draws only what is visible
@@ -245,7 +247,7 @@ class GuideView(activity: Activity, private val picked: (Item?, Slot?) -> Unit, 
             val room = b - a - 2 * pad - if (rings) context.dp(17) else 0
             if (room > pad * 5) {
                 val p = s.programme
-                if (p == null) c.drawText(short("Brak programu", small, room), a + pad, middle + small.textSize * 0.35f, small)
+                if (p == null) c.drawText(short(tr(R.string.guide_none), small, room), a + pad, middle + small.textSize * 0.35f, small)
                 else {
                     c.drawText(short(p.title, title, room), a + pad, middle - context.dp(2), title)
                     c.drawText(short(hours(p), small, room), a + pad, middle + small.textSize + context.dp(1), small)

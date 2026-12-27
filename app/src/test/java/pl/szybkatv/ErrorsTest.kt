@@ -29,7 +29,7 @@ import kotlin.concurrent.thread
 
 /** The error history: what is recorded, how it is merged and above all what never gets there. */
 @RunWith(RobolectricTestRunner::class)
-@Setup(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Setup(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 class ErrorsTest {
     private val app = RuntimeEnvironment.getApplication() as App
     private val db get() = app.db

@@ -39,12 +39,12 @@ class Launcher(private val app: App) {
         val today = app.db.itemsInOrder(listOf(Kind.MOVIE, Kind.SERIES).mapNotNull { Home.today(app.db, s, q, it) })
         val picks = app.db.itemsInOrder(app.db.recommendedIds(q, today.map { it.id }, Home.ROW))
         val rows = listOf(
-            Row("recent", "Ostatnio odtwarzane", recent) { i -> if (i.kind == Kind.LIVE) "Na żywo" else if (Seek.canResume(i.pos, i.dur)) "Wznów od ${Seek.time(i.pos)}" else i.episode },
-            Row("today", "Na dziś", today) { i -> if (i.kind == Kind.MOVIE) "Film na dziś" else "Serial na dziś" },
-            Row("picks", "Polecane", picks) { i -> if (i.year > 0) "${i.year}" else "" },
+            Row("recent", tr(R.string.recently_played), recent) { i -> if (i.kind == Kind.LIVE) tr(R.string.live) else if (Seek.canResume(i.pos, i.dur)) tr(R.string.resume_from, Seek.time(i.pos)) else pl.szybkatv.core.EpisodeText.shown(i.episode) },
+            Row("today", tr(R.string.for_today), today) { i -> if (i.kind == Kind.MOVIE) tr(R.string.movie_for_today) else tr(R.string.series_for_today) },
+            Row("picks", tr(R.string.recommended), picks) { i -> if (i.year > 0) "${i.year}" else "" },
         )
         // The number at the start goes up when the tile format changes, so that old ones get replaced.
-        val sign = hash("2|" + rows.joinToString("|") { r -> r.id + r.items.joinToString(",") { "${it.id}:${it.name}:${r.note(it)}" } })
+        val sign = hash("3|" + rows.joinToString("|") { r -> r.id + r.title + r.items.joinToString(",") { "${it.id}:${it.name}:${r.note(it)}" } })
         if (sign == s.launcherSign) return
         val used = HashSet<String>()
         missing = false
@@ -118,7 +118,7 @@ class Launcher(private val app: App) {
         for (i in items) {
             val played = app.db.played(i.key)
             if (played <= (removed[hash(i.key)] ?: -1)) continue
-            val v = program(i, listOf(i.episode, "Wznów od ${Seek.time(i.pos)}").filter { it.isNotEmpty() }.joinToString("  ·  "), used, resume = true)
+            val v = program(i, listOf(pl.szybkatv.core.EpisodeText.shown(i.episode), tr(R.string.resume_from, Seek.time(i.pos))).filter { it.isNotEmpty() }.joinToString("  ·  "), used, resume = true)
             v.put(TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE, TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
             v.put(TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS, played)
             v.put(TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS, i.pos.toInt())
@@ -143,7 +143,7 @@ class Launcher(private val app: App) {
 class Posters : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val name = name(uri.path.orEmpty()) ?: throw java.io.FileNotFoundException()
-        if (mode != "r") throw SecurityException("Tylko odczyt")
+        if (mode != "r") throw SecurityException(tr(R.string.read_only))
         return ParcelFileDescriptor.open(File(Launcher.dir(context!!), name), ParcelFileDescriptor.MODE_READ_ONLY)
     }
     override fun onCreate() = true

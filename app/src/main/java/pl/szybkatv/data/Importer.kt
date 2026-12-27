@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.JsonReader
 import android.util.JsonToken
 import org.json.JSONObject
+import pl.szybkatv.R
 import pl.szybkatv.core.CategoryInfo
 import pl.szybkatv.core.Hash
 import pl.szybkatv.core.Kind
@@ -19,6 +20,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
+import pl.szybkatv.tr
 
 /** Downloads the playlist to a file and then brings the database up to date in one go. */
 class Importer(
@@ -27,7 +29,7 @@ class Importer(
     private val accept: (old: Int, new: Int) -> Boolean = { _, _ -> true },
     private val status: (String) -> Unit,
 ) {
-    class Suspicious(old: Int, val count: Int) : IOException("nowa lista jest podejrzanie krótka ($count zamiast $old), zostaje poprzednia")
+    class Suspicious(old: Int, val count: Int) : IOException(tr(R.string.list_too_short, count, old))
 
 
     /**
@@ -53,7 +55,7 @@ class Importer(
         if (to.exists()) return
         val some = File(to.path + ".part")
         Net.turn(url, 60_000) { Net.download(url, ua, some, progress) }
-        if (!some.renameTo(to)) throw IOException("Nie udało się zapisać listy")
+        if (!some.renameTo(to)) throw IOException(tr(R.string.list_save_failed))
     }
 
     // --- account ---
@@ -64,15 +66,15 @@ class Importer(
         val login = source.login
         checkLogin(login, source.userAgent)
         val parts = listOf(
-            Part(Kind.LIVE, "kanały", "get_live_categories", "get_live_streams"),
-            Part(Kind.MOVIE, "filmy", "get_vod_categories", "get_vod_streams"),
-            Part(Kind.SERIES, "seriale", "get_series_categories", "get_series"),
+            Part(Kind.LIVE, tr(R.string.imp_channels), "get_live_categories", "get_live_streams"),
+            Part(Kind.MOVIE, tr(R.string.movies_low), "get_vod_categories", "get_vod_streams"),
+            Part(Kind.SERIES, tr(R.string.series_low), "get_series_categories", "get_series"),
         )
         for (p in parts) {
-            status("Pobieram ${p.label}…")
+            status(tr(R.string.imp_downloading, p.label))
             part(login.api(p.categories), source.userAgent, File(dir, p.categories)) {}
             part(login.api(p.streams), source.userAgent, File(dir, p.streams)) {
-                status("Pobieram ${p.label}… ${it shr 20} MB")
+                status(tr(R.string.imp_downloading_mb, p.label, it shr 20))
             }
         }
         return replace(source, dir) { w ->
@@ -140,10 +142,10 @@ class Importer(
         val local = source.localFile(context)
         val file = local ?: File(dir, "list.m3u")
         if (local != null) {
-            if (!local.exists()) throw IOException("Brak pliku listy")
+            if (!local.exists()) throw IOException(tr(R.string.no_list_file))
         } else {
-            status("Pobieram listę…")
-            part(source.url, source.userAgent, file) { status("Pobieram listę… ${it shr 20} MB") }
+            status(tr(R.string.imp_list))
+            part(source.url, source.userAgent, file) { status(tr(R.string.imp_list_mb, it shr 20)) }
         }
         return replace(source, dir) { w ->
             val ok = M3u.read(unzipped(file).bufferedReader(), w::guide) { e ->
@@ -156,7 +158,7 @@ class Importer(
                         epg = e.epg, others = listOf(e.other), added = w.firstSeen(e.url))
                 }
             }
-            if (!ok) throw IOException("Pod tym adresem nie ma listy kanałów")
+            if (!ok) throw IOException(tr(R.string.imp_not_list))
         }
     }
 
@@ -184,7 +186,7 @@ class Importer(
         var w = Writer(read, source.id, items, episodes, File(dir, "changes"))
         try {
             w.use(fill)
-            if (w.total == 0) throw IOException("Lista jest pusta")
+            if (w.total == 0) throw IOException(tr(R.string.list_empty_low))
             if (!accept(items.size + episodes.size, w.total)) throw Suspicious(items.size + episodes.size, w.total)
             var ids = w.numbers()
             val whole = ids == null
@@ -192,7 +194,7 @@ class Importer(
                 // Too much has changed or there is no room between the numbers: everything goes in anew, with room for later.
                 w = Writer(read, source.id, Known(), Known(), File(dir, "changes"))
                 w.use(fill)
-                ids = w.numbers() ?: throw IOException("Nie udało się zapisać listy")
+                ids = w.numbers() ?: throw IOException(tr(R.string.list_save_failed))
             }
             // Never the same twice, because the notes are recognized by it.
             val at = System.currentTimeMillis().let { if (it == before.updated) it + 1 else it }
@@ -200,7 +202,7 @@ class Importer(
             w.keep(fresh, at, rules, ids)
             val changed = store(source, w, ids, whole, at) ?: return false
             // Without good notes it is not known whether the groups were finished last time.
-            if (!whole && (changed || known == null)) { status("Łączę wersje…"); db.regroup() }
+            if (!whole && (changed || known == null)) { status(tr(R.string.imp_joining)); db.regroup() }
             if (!fresh.renameTo(notes)) notes.delete()
             return changed
         } finally { File(dir, "changes").delete() }
@@ -220,7 +222,7 @@ class Importer(
                 db.clearSource(sql, source.id)
             }
             val changed = w.store(sql, ids) || whole
-            if (whole) { status("Łączę wersje…"); db.regroup(sql) }
+            if (whole) { status(tr(R.string.imp_joining)); db.regroup(sql) }
             sql.execSQL("UPDATE source SET updated=$at WHERE id=${source.id}")
             sql.setTransactionSuccessful()
             return changed
@@ -287,7 +289,7 @@ class Importer(
 
         fun category(kind: Int, raw: String): CategoryInfo = cats.getOrPut("$kind:$raw") { kind to Names.category(raw) }.second
 
-        private fun counted() { if (total % 5_000 == 0) status("Sprawdzam listę… ${total / 1000} tys.") }
+        private fun counted() { if (total % 5_000 == 0) status(tr(R.string.imp_checking, total / 1000)) }
 
         fun item(
             kind: Int, raw: String, group: String, logo: String, url: String, ext: String, key: String,
@@ -395,7 +397,7 @@ class Importer(
 
         /** Writes the differences; says whether there were any that could be seen. */
         fun store(sql: SQLiteDatabase, ids: LongArray): Boolean {
-            status("Zapisuję zmiany…")
+            status(tr(R.string.imp_saving))
             var any = categories(sql)
             for (n in 0 until old.size) if (items.find(old.key[n]) < 0) { val id = old.id[n]; for (q in listOf("item WHERE id=", "fts WHERE docid=", "version WHERE item=")) sql.execSQL("DELETE FROM $q$id"); any = true }
             for (n in 0 until oldParts.size) if (parts.find(oldParts.key[n]) < 0) { sql.execSQL("DELETE FROM episode WHERE id=${oldParts.id[n]}"); any = true }
@@ -411,7 +413,7 @@ class Importer(
                     val what = i.readByte().toInt()
                     if (what == END) break
                     val n = i.readInt()
-                    if (++done % 5_000 == 0) status("Zapisuję zmiany… ${done / 1000} tys.")
+                    if (++done % 5_000 == 0) status(tr(R.string.imp_saving_n, done / 1000))
                     if (what == NEW_PART || what == PART) StoredEpisode.read(i).run {
                         insEp.bindLong(1, parts.id[n]); insEp.bindLong(2, source); insEp.bindLong(3, ids[this.show]); insEp.bindLong(4, season.toLong())
                         insEp.bindLong(5, number.toLong()); insEp.bindString(6, title); insEp.bindString(7, url); insEp.bindString(8, key)
@@ -498,11 +500,11 @@ class Importer(
                 JSONObject(Net.text(login.api(), ua)).optJSONObject("user_info")
             } catch (e: org.json.JSONException) {
                 null
-            } ?: throw IOException("Serwer nie rozpoznaje tego konta")
-            if (info.optString("auth") != "1") throw IOException("Zły login lub hasło")
+            } ?: throw IOException(tr(R.string.account_unknown))
+            if (info.optString("auth") != "1") throw IOException(tr(R.string.wrong_login))
             val status = info.optString("status")
             if (status.isNotEmpty() && status != "null" && !status.equals("Active", true) && !status.equals("Trial", true))
-                throw IOException(Health.blockedAccount(status) ?: "Konto nieaktywne ($status)")
+                throw IOException(Health.blockedAccount(status) ?: tr(R.string.account_inactive, status))
         }
     }
 

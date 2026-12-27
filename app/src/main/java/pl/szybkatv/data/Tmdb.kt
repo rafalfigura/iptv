@@ -4,6 +4,8 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import pl.szybkatv.R
+import pl.szybkatv.Texts
 import pl.szybkatv.core.Coalescer
 import pl.szybkatv.core.DiskCache
 import pl.szybkatv.core.EpisodeMatch
@@ -14,6 +16,7 @@ import pl.szybkatv.core.Search
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
+import pl.szybkatv.tr
 
 /**
  * The Movie Database: covers, Polish descriptions, cast. Every answer and every picture goes to disk,
@@ -31,7 +34,7 @@ class Tmdb(private val context: Context, private val settings: Settings) {
 
     enum class Check { WORKS, REJECTED, UNKNOWN }
 
-    private fun note(e: Exception) { (context as? pl.szybkatv.App)?.errors?.add(Errors.Area.IMAGES, "Nie udało się pobrać danych z TMDB", e) }
+    private fun note(e: Exception) { (context as? pl.szybkatv.App)?.errors?.add(Errors.Area.IMAGES, tr(R.string.tmdb_failed), e) }
 
     /** Asks TMDB about the key itself, through the tunnel. */
     fun check(key: String): Check = try { ask("/configuration", key).close(); Check.WORKS } catch (e: HttpError) { if (e.code == 401) Check.REJECTED else Check.UNKNOWN } catch (e: IOException) { Check.UNKNOWN }
@@ -61,7 +64,7 @@ class Tmdb(private val context: Context, private val settings: Settings) {
     private fun cached(key: String, ttl: (ByteArray) -> Long, strict: Boolean = false, fetch: () -> ByteArray): ByteArray? = running.run(key) {
         val hit = cache.get(key)
         if (hit?.fresh == true) return@run hit.bytes
-        if (System.currentTimeMillis() < pausedUntil) return@run hit?.bytes ?: if (strict) throw IOException("TMDB prosi o przerwę") else null
+        if (System.currentTimeMillis() < pausedUntil) return@run hit?.bytes ?: if (strict) throw IOException(tr(R.string.tmdb_pause)) else null
         try {
             fetch().also { size = cache.used(); cache.put(key, it, ttl(it)) }
         } catch (e: HttpError) {
@@ -130,8 +133,8 @@ class Tmdb(private val context: Context, private val settings: Settings) {
     private val shows = java.util.concurrent.ConcurrentHashMap<Int, List<EpisodeMatch.Ep>>()
 
     /** A season that does not exist is an empty list, and network trouble is an exception, so nothing is remembered then. */
-    private fun season(show: Int, season: Int) =
-        api("/tv/$show/season/$season", mapOf("language" to "pl-PL"), 7 * DiskCache.DAY, strict = true)?.optJSONArray("episodes")?.objects().orEmpty()
+    private fun season(show: Int, season: Int, language: String = TITLES) =
+        api("/tv/$show/season/$season", mapOf("language" to language), 7 * DiskCache.DAY, strict = true)?.optJSONArray("episodes")?.objects().orEmpty()
 
     private fun episodes(show: Int): List<EpisodeMatch.Ep> = shows[show] ?: run {
         val numbers = byNumber(Kind.SERIES, show, true)?.optJSONArray("seasons")?.objects().orEmpty().map { it.optInt("season_number") }.filter { it > 0 }
@@ -161,7 +164,7 @@ class Tmdb(private val context: Context, private val settings: Settings) {
 
     /** Description and the line with the date and length. Only when the season has as many episodes on the playlist ([count]) as here: otherwise the numbers may mean something else. */
     fun episode(show: Int, season: Int, number: Int, count: Int): Pair<String, String>? {
-        val all = season(show, season)
+        val all = season(show, season, tr(R.string.tmdb_language))
         if (all.size != count) return null
         val e = all.firstOrNull { it.optInt("episode_number") == number } ?: return null
         return e.text("overview") to EpisodeText.line(e.text("air_date"), e.optInt("runtime"))
@@ -176,7 +179,7 @@ class Tmdb(private val context: Context, private val settings: Settings) {
 
     private fun results(kind: Int, name: String, year: Int, strict: Boolean = false): List<JSONObject>? {
         val tv = kind == Kind.SERIES
-        val params = hashMapOf("query" to clean(name), "language" to "pl-PL")
+        val params = hashMapOf("query" to clean(name), "language" to TITLES)
         if (year > 0 && !tv) params["year"] = year.toString()
         return api(if (tv) "/search/tv" else "/search/movie", params, 7 * DiskCache.DAY, strict)?.optJSONArray("results")?.objects()
     }
@@ -185,7 +188,7 @@ class Tmdb(private val context: Context, private val settings: Settings) {
 
     /** An item with a number given by the provider; the description and the picture use the same answer. */
     private fun byNumber(kind: Int, id: Int, strict: Boolean = false) = api(if (kind == Kind.SERIES) "/tv/$id" else "/movie/$id",
-        mapOf("language" to "pl-PL", "append_to_response" to "credits"), 30 * DiskCache.DAY, strict)
+        mapOf("language" to tr(R.string.tmdb_language), "append_to_response" to "credits"), 30 * DiskCache.DAY, strict)
 
     fun about(kind: Int, name: String, year: Int, number: Int = 0): About? {
         val o = (if (number > 0) byNumber(kind, number) else null) ?: byNumber(kind, find(kind, name, year)?.first ?: return null) ?: return null
@@ -194,14 +197,14 @@ class Tmdb(private val context: Context, private val settings: Settings) {
         val vote = o.optDouble("vote_average", 0.0)
         val cast = o.optJSONObject("credits")?.optJSONArray("cast")?.objects().orEmpty().take(12)
             .map { Person(it.optInt("id"), it.text("name"), it.text("character"), it.text("profile_path")) }
-        val line = listOf(genres, if (minutes > 0) "$minutes min" else "", if (vote > 0) "%.1f/10".format(vote) else "")
+        val line = listOf(genres, if (minutes > 0) "$minutes min" else "", if (vote > 0) "%.1f/10".format(Texts.locale, vote) else "")
             .filter { it.isNotEmpty() }.joinToString("  ·  ")
         return About(o.text("overview"), line, cast, o.text("poster_path"))
     }
 
     /** Titles and people matching the typed text. */
     fun search(text: String): Pair<List<Title>, List<Person>> {
-        val list = api("/search/multi", mapOf("query" to text, "language" to "pl-PL"), 7 * DiskCache.DAY)?.optJSONArray("results")?.objects().orEmpty()
+        val list = api("/search/multi", mapOf("query" to text, "language" to TITLES), 7 * DiskCache.DAY)?.optJSONArray("results")?.objects().orEmpty()
         val titles = list.mapNotNull(::title)
         val want = Search.foldTitle(Names.norm(text))
         val people = list.filter { it.text("media_type") == "person" }
@@ -212,7 +215,7 @@ class Tmdb(private val context: Context, private val settings: Settings) {
 
     /** A person with their IMDb number and everything they played in. */
     fun person(id: Int): Cast? {
-        val o = api("/person/$id", mapOf("language" to "pl-PL", "append_to_response" to "combined_credits,external_ids"), 30 * DiskCache.DAY) ?: return null
+        val o = api("/person/$id", mapOf("language" to TITLES, "append_to_response" to "combined_credits,external_ids"), 30 * DiskCache.DAY) ?: return null
         return Cast(o.text("name"), id, o.optJSONObject("external_ids")?.text("imdb_id").orEmpty(),
             o.optJSONObject("combined_credits")?.optJSONArray("cast")?.objects().orEmpty().mapNotNull(::title))
     }
@@ -234,6 +237,8 @@ class Tmdb(private val context: Context, private val settings: Settings) {
         /** A key pasted with spaces or the word "Bearer"; null when it is certainly not a key. */
         fun clean(text: String): String? = text.replace(Regex("\\s+"), " ").trim().removePrefix("Bearer ").replace(" ", "").takeIf { SHORT.matches(it) || LONG.matches(it) }
 
+        /** Titles are compared with playlists, so their language does not depend on the language of the app: TMDB adds the original one to it. */
+        private const val TITLES = "pl-PL"
         const val NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB."
 
         /** Index of the only certain hit among items with the same title, or -1. Without a year on the playlist there must be exactly one title. */

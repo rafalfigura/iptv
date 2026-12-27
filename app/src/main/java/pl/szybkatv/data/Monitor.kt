@@ -11,12 +11,14 @@ import androidx.media3.datasource.HttpDataSource
 import org.json.JSONArray
 import org.json.JSONObject
 import pl.szybkatv.App
+import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Judge
 import pl.szybkatv.core.Pulse
 import pl.szybkatv.core.Traffic
 import pl.szybkatv.core.Verdict
 import java.io.IOException
+import pl.szybkatv.tr
 
 /**
  * Watches the data of what is playing and remembers every break: how long, whether the picture stopped, and whose fault it was.
@@ -41,11 +43,11 @@ class Monitor(private val app: App) {
         var phases = ""
         fun verdict() = Judge.of(certain, pulses, speed.takeIf { silent == 0L && errors.isEmpty() })
         fun text() = when {
-            stood >= 500 -> "Obraz stał ${Judge.time(stood)}"
-            !started && errors.isNotEmpty() -> "Błąd, zanim pojawił się obraz"
-            !started -> "Start czekał na dane ${Judge.time(ms)}"
-            silent > 0 -> "Dane nie przychodziły ${Judge.time(ms)}, obraz grał dalej z zapasu"
-            else -> "Błąd połączenia, obraz grał dalej z zapasu"
+            stood >= 500 -> tr(R.string.mon_stood, Judge.time(stood))
+            !started && errors.isNotEmpty() -> tr(R.string.mon_error_before)
+            !started -> tr(R.string.mon_start_waited, Judge.time(ms))
+            silent > 0 -> tr(R.string.mon_silent, Judge.time(ms))
+            else -> tr(R.string.mon_error_hidden)
         }
     }
 
@@ -141,7 +143,7 @@ class Monitor(private val app: App) {
         val sure = Causes.certain(e)
         when {
             sure != null -> { b.certain = sure; done(sure) }
-            !Causes.network(e) -> done(Verdict(Blame.UNKNOWN, "Ten błąd nie mówi, kto zawinił."))
+            !Causes.network(e) -> done(Verdict(Blame.UNKNOWN, tr(R.string.mon_unclear)))
             s == null -> app.probe.ask { p -> done(Judge.of(null, listOf(p))) }
             else -> ask(s, b) { done(b.verdict()) }
         }
@@ -182,7 +184,7 @@ class Monitor(private val app: App) {
         app.errors.later { scrub ->
             o.put("title", scrub.name(s.title)).put("account", scrub.name(s.account))
             o.put("events", JSONArray(all.takeLast(EVENTS).map { d ->
-                val internet = if (d.pulses.isEmpty()) "" else "internet: " + d.pulses.joinToString(", ") { if (it.ms >= 0) "${it.ms} ms" else "bez odpowiedzi" }
+                val internet = if (d.pulses.isEmpty()) "" else tr(R.string.mon_internet) + d.pulses.joinToString(", ") { if (it.ms >= 0) "${it.ms} ms" else tr(R.string.no_answer) }
                 JSONObject().put("at", d.b.at).put("ms", d.ms).put("blame", d.v.blame.name).put("text", d.text).put("why", d.v.why)
                     .put("detail", (listOf(internet, d.phases) + d.errors.takeLast(5).map { Errors.describe(it, scrub) }).filter { it.isNotEmpty() }.joinToString("\n"))
             }))
@@ -219,22 +221,22 @@ class Monitor(private val app: App) {
         fun line(p: Play): String {
             val stops = p.events.size
             return listOf(
-                if (p.start < 0) "nie ruszyło" else "${Judge.time(p.length)}, start po ${Judge.number(p.start / 1000.0)} s",
-                if (stops == 0) "bez przerw" else "przerwy: ${Blame.count(p.events.map { it.blame })}",
-                if (p.stood >= 500) "obraz stał ${Judge.time(p.stood)}" else "",
+                if (p.start < 0) tr(R.string.mon_not_started) else tr(R.string.mon_length, Judge.time(p.length), Judge.number(p.start / 1000.0)),
+                if (stops == 0) tr(R.string.mon_no_breaks) else tr(R.string.mon_breaks, Blame.count(p.events.map { it.blame })),
+                if (p.stood >= 500) tr(R.string.mon_stood_low, Judge.time(p.stood)) else "",
             ).filter { it.isNotEmpty() }.joinToString("  ·  ")
         }
 
         /** Everything about one viewing. */
-        fun whole(p: Play) = (listOf(listOf(Errors.stamp(p.at), if (p.live) "kanał TV" else "film lub odcinek", p.account).filter { it.isNotEmpty() }.joinToString("  ·  ") + "\n" + line(p) +
-            (if (p.speed > 0) "\nśrednia prędkość pobierania: ${Judge.number(p.speed)} Mb/s" else "")) +
-            p.events.asReversed().map { e -> listOf("${Errors.stamp(e.at)}  ${e.text}", "Winny: ${e.blame.label}. ${e.why}", e.detail).filter { it.isNotEmpty() }.joinToString("\n") }).joinToString("\n\n")
+        fun whole(p: Play) = (listOf(listOf(Errors.stamp(p.at), if (p.live) tr(R.string.mon_channel) else tr(R.string.mon_film), p.account).filter { it.isNotEmpty() }.joinToString("  ·  ") + "\n" + line(p) +
+            (if (p.speed > 0) tr(R.string.mon_speed, Judge.number(p.speed)) else "")) +
+            p.events.asReversed().map { e -> listOf("${Errors.stamp(e.at)}  ${e.text}", tr(R.string.mon_blamed, e.blame.label, e.why), e.detail).filter { it.isNotEmpty() }.joinToString("\n") }).joinToString("\n\n")
 
         /** The answer to "who is to blame" for the last day. */
         fun summary(all: List<Play>, now: Long = System.currentTimeMillis()): String {
             val day = all.flatMap { it.events }.filter { it.at > now - 86_400_000L }
-            return if (all.isEmpty()) "Nic jeszcze nie było odtwarzane od ostatniej aktualizacji." else if (day.isEmpty()) "Ostatnia doba: bez przerw."
-            else "Ostatnia doba, przerwy według winnego: ${Blame.count(day.map { it.blame })}."
+            return if (all.isEmpty()) tr(R.string.mon_nothing) else if (day.isEmpty()) tr(R.string.mon_day_fine)
+            else tr(R.string.mon_day, Blame.count(day.map { it.blame }))
         }
     }
 }

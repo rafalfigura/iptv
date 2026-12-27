@@ -1,6 +1,9 @@
 package pl.szybkatv.core
 
 import java.util.Locale
+import pl.szybkatv.R
+import pl.szybkatv.Texts
+import pl.szybkatv.tr
 
 /** An audio or subtitle track in a file. */
 class Track(lang: String?, val label: String = "", val default: Boolean = false, val forced: Boolean = false) {
@@ -49,11 +52,11 @@ object Tracks {
     private fun first(all: List<Track>, code: String): Int? =
         all.indices.filter { all[it].code == code }.minByOrNull { if (all[it].forced) 1 else 0 }
 
-    fun name(t: Track): String = if (t.code.isEmpty()) t.label.ifEmpty { "nieznany język" } else Locale(t.code).getDisplayLanguage(Locale("pl")).ifEmpty { t.code }
+    fun name(t: Track): String = if (t.code.isEmpty()) t.label.ifEmpty { tr(R.string.unknown_language) } else Locale(t.code).getDisplayLanguage(Texts.locale).ifEmpty { t.code }
 
     /** Order on the selection list: Polish, English, the rest alphabetically, unknown at the end. */
     fun order(all: List<Track>): List<Int> = all.indices.sortedWith(
         compareBy<Int> { when (all[it].code) { "pl" -> 0; "en" -> 1; "" -> 3; else -> 2 } }
-            .thenComparator { a, b -> java.text.Collator.getInstance(Locale("pl")).compare(name(all[a]), name(all[b])) }
+            .thenComparator { a, b -> java.text.Collator.getInstance(Texts.locale).compare(name(all[a]), name(all[b])) }
     )
 }

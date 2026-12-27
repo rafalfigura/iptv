@@ -1,8 +1,10 @@
 package pl.szybkatv.data
 
+import pl.szybkatv.R
 import pl.szybkatv.core.Daily
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.RowOrder
+import pl.szybkatv.tr
 
 /** Content of the Start screen computed locally from the database; call off the main thread. */
 class Home(
@@ -20,8 +22,8 @@ class Home(
             val off = settings.rowsOff(q.kind)
             // The same number shown next to the name decides about the place: from two items at the very top, a single one below favourites.
             val n = if (q.kind == Kind.LIVE) 0 else db.ids(Query(q.kind, Query.WATCH, emptySet(), 0, 0, q.adult)).size
-            val watch = RowOrder.WATCH to "Do obejrzenia"
-            val fixed = listOf("recent" to "Ostatnio odtwarzane", "fav" to "Ulubione", "today" to "Na dziś", "added" to "Ostatnio dodane")
+            val watch = RowOrder.WATCH to tr(R.string.watchlist)
+            val fixed = listOf("recent" to tr(R.string.recently_played), "fav" to tr(R.string.favourites), "today" to tr(R.string.for_today), "added" to tr(R.string.recently_added))
                 .let { l -> if (n >= 2) listOf(watch) + l else l.flatMap { if (it.first == "fav") listOf(it, watch) else listOf(it) } }
                 .filter { q.kind != Kind.LIVE || it.first != "added" && it != watch }.map { Entry(it.first, it.second, null, it.first in off, if (it == watch) n else 0) }
             val mode = settings.rowMode(q.kind)

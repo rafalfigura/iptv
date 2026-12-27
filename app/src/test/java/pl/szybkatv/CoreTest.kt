@@ -5,8 +5,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import pl.szybkatv.core.*
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Words::class)
 class CoreTest {
     private fun check(raw: String, kind: Int, name: String, region: String, q: Int = 0, year: Int = 0, cat: String? = null) {
         val i = Names.parse(raw, kind, cat?.let { Names.category(it) })

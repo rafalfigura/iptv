@@ -2,6 +2,9 @@ package pl.szybkatv.core
 
 import java.util.Calendar
 import java.util.TimeZone
+import pl.szybkatv.R
+import pl.szybkatv.Texts
+import pl.szybkatv.tr
 
 /** One broadcast on one channel. [station] is the same for all quality versions of a channel, [item] is the channel to play. */
 class Showing(val start: Long, val stop: Long, val item: Long, val channel: String, val station: String, val logo: String = "", /** Number of the description. */ val body: Long = 0) {
@@ -115,16 +118,14 @@ object Airings {
         return l.sortedBy { it.start }.filter { s -> val before = last[s.station]; (before == null || s.start - before >= 5 * Timeline.MINUTE).also { if (it) last[s.station] = s.start } }
     }
 
-    private val DAYS = arrayOf("niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota")
-
     /** "dziś", "jutro", a day of the week or, further away, a date. */
     fun day(at: Long, now: Long, zone: TimeZone = TimeZone.getDefault()): String {
         fun from(n: Int) = Timeline.day(now, n, 0, zone)
-        val c = Calendar.getInstance(zone).apply { timeInMillis = at }
+        fun date(pattern: String) = java.text.SimpleDateFormat(pattern, Texts.locale).apply { timeZone = zone }.format(java.util.Date(at))
         return when {
-            at < from(0) -> "wczoraj"; at < from(1) -> "dziś"; at < from(2) -> "jutro"
-            at < from(7) -> DAYS[c.get(Calendar.DAY_OF_WEEK) - 1]
-            else -> "%d.%02d".format(java.util.Locale.ROOT, c.get(Calendar.DAY_OF_MONTH), c.get(Calendar.MONTH) + 1)
+            at < from(0) -> tr(R.string.yesterday_low); at < from(1) -> tr(R.string.today_low); at < from(2) -> tr(R.string.tomorrow_low)
+            at < from(7) -> date("EEEE")
+            else -> date(tr(R.string.date_short))
         }
     }
 
@@ -133,5 +134,5 @@ object Airings {
 
     /** "teraz do 21:45" or "jutro 20:00". */
     fun time(s: Showing, now: Long, zone: TimeZone = TimeZone.getDefault()) =
-        if (s.on(now)) "teraz do ${hour(s.stop, zone)}" else "${day(s.start, now, zone)} ${hour(s.start, zone)}"
+        if (s.on(now)) tr(R.string.now_until, hour(s.stop, zone)) else "${day(s.start, now, zone)} ${hour(s.start, zone)}"
 }

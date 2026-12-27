@@ -34,7 +34,7 @@ class GroupsTest {
 
 /** Merging versions on a real database. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class VersionTest {
     private val context = RuntimeEnvironment.getApplication()
     private val db = Db(context)

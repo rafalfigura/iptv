@@ -26,7 +26,7 @@ import java.time.Duration
 
 /** The side menu: names of the rows, the way to a row and focus that does not get lost. Everything here is made up; SHOTS=directory saves pictures. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SideMenuTest {
     private val app = RuntimeEnvironment.getApplication() as App

@@ -11,6 +11,8 @@ import java.net.InetAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 /** How many connections the account has and how many of them are in use. */
 class Account(val active: Int, val max: Int, val status: String = "", /** Expiry in ms; 0 = no date. */ val until: Long = 0) {
@@ -95,11 +97,11 @@ class Line(/** Measures what goes through these connections. */ private val mete
                 val end = System.nanoTime() + 10_000_000_000L
                 while (true) {
                     synchronized(lock) {
-                        if (closed) throw IOException("Strumień zamknięty")
+                        if (closed) throw IOException(tr(R.string.stream_closed))
                         sockets.removeAll { it.isClosed }
                         if (sockets.size < limit) return from.socketFactory.createSocket().also { sockets += it }
                     }
-                    if (System.nanoTime() > end) throw IOException("Poprzednie połączenie nie chce się zamknąć")
+                    if (System.nanoTime() > end) throw IOException(tr(R.string.line_not_closed))
                     try { Thread.sleep(10) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw InterruptedIOException() }
                 }
             }

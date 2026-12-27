@@ -20,6 +20,8 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import pl.szybkatv.App
+import pl.szybkatv.R
+import pl.szybkatv.tr
 
 const val BG = 0xFF0E1116.toInt()
 const val PANEL = 0xFF171C24.toInt()
@@ -121,7 +123,7 @@ fun TextView.pin(on: Boolean) {
     val icon = if (on) context.getDrawable(pl.szybkatv.R.drawable.ic_pin)!!.mutate().apply { setTint(DIM); setBounds(0, 0, context.dp(13), context.dp(13)) } else null
     setCompoundDrawablesRelative(null, null, icon, null)
     compoundDrawablePadding = context.dp(7)
-    contentDescription = if (on) "$text, rząd przypięty" else null
+    contentDescription = if (on) tr(R.string.row_pinned_desc, text) else null
 }
 
 fun View.visible(on: Boolean) { visibility = if (on) View.VISIBLE else View.GONE }

@@ -4,12 +4,13 @@ import androidx.annotation.OptIn
 import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import pl.szybkatv.R
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Verdict
 import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
-import java.net.UnknownHostException
+import pl.szybkatv.tr
 
 /** What an error says about the culprit by itself, without asking anyone. */
 @OptIn(UnstableApi::class)
@@ -21,19 +22,19 @@ object Causes {
         val all = chain(e)
         val http = all.firstNotNullOfOrNull { (it as? HttpError)?.code ?: (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode }
         return when {
-            all.any { it is Vpn.Blocked } -> Verdict(Blame.VPN, "Surfshark był wtedy rozłączony, a bez niego aplikacja się nie łączy.")
+            all.any { it is Vpn.Blocked } -> Verdict(Blame.VPN, tr(R.string.cause_vpn))
             http != null -> when {
-                Account.limitCode(http) -> Verdict(Blame.ACCOUNT, "Serwer działa, ale odmówił (kod $http): konto ma zajęte wszystkie połączenia.")
-                Account.refusal(http) -> Verdict(Blame.ACCOUNT, "Serwer działa, ale odmówił dostępu (kod $http). Konto może grać gdzie indziej albo nie mieć tej pozycji.")
-                http == 404 -> Verdict(Blame.SERVER, "Serwer działa, ale nie ma tej pozycji (kod 404).")
-                http >= 500 -> Verdict(Blame.SERVER, "Serwer odpowiedział, że sam ma awarię (kod $http).")
-                else -> Verdict(Blame.SERVER, "Serwer odpowiedział błędem (kod $http).")
+                Account.limitCode(http) -> Verdict(Blame.ACCOUNT, tr(R.string.cause_limit, http))
+                Account.refusal(http) -> Verdict(Blame.ACCOUNT, tr(R.string.cause_refused, http))
+                http == 404 -> Verdict(Blame.SERVER, tr(R.string.cause_404))
+                http >= 500 -> Verdict(Blame.SERVER, tr(R.string.cause_5xx, http))
+                else -> Verdict(Blame.SERVER, tr(R.string.cause_code, http))
             }
-            all.any(::silent) -> Verdict(Blame.SERVER, "Serwer przyjął połączenie i od razu je zamknął, nie wysyłając ani jednego bajtu. Tak bywa, gdy jest przeciążony albo konto ma zajęte połączenie.")
-            all.any { it is ConnectException && "ECONNREFUSED" in it.message.orEmpty() } -> Verdict(Blame.SERVER, "Serwer odrzucił połączenie.")
-            all.any { it is UnknownHostException && it.message == "Nie ma serwera o tej nazwie" } -> Verdict(Blame.SERVER, "DNS działa, ale nie zna adresu tego serwera.")
-            all.any { it is ParserException } -> Verdict(Blame.SERVER, "Serwer przysłał coś, czego nie da się odczytać jako film.")
-            Errors.stage(e) == "dekoder" -> Verdict(Blame.DEVICE, "Telewizor albo przystawka nie poradziły sobie z tym formatem.")
+            all.any(::silent) -> Verdict(Blame.SERVER, tr(R.string.cause_empty))
+            all.any { it is ConnectException && "ECONNREFUSED" in it.message.orEmpty() } -> Verdict(Blame.SERVER, tr(R.string.cause_rejected))
+            all.any { it is Tunnel.Nameless } -> Verdict(Blame.SERVER, tr(R.string.cause_no_name))
+            all.any { it is ParserException } -> Verdict(Blame.SERVER, tr(R.string.cause_not_video))
+            Errors.decoder(all) -> Verdict(Blame.DEVICE, tr(R.string.cause_device))
             else -> null
         }
     }
@@ -47,5 +48,5 @@ object Causes {
     private val NOTHING = Regex("""\s*(\|\s*)?(\\n|\n) not found: limit=0 content=(…|\.\.\.)""")
 
     /** The library ends this text with three dots, which look like something cut off, although there was nothing more. */
-    fun plain(text: String) = NOTHING.replace(text) { " (serwer nie przysłał ani jednego bajtu)" }
+    fun plain(text: String) = NOTHING.replace(text) { tr(R.string.sent_nothing) }
 }

@@ -14,7 +14,7 @@ import pl.szybkatv.data.Tmdb
 import pl.szybkatv.ui.SeasonsView
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(sdk = [34], application = Words::class)
 class StillsTest {
     private fun tmdb(vararg e: Pair<Int, String?>) = e.map { (n, p) -> JSONObject().put("episode_number", n).put("still_path", p ?: JSONObject.NULL) }
     private fun ep(n: Int, image: String = "") = Episode(2, n, "", "", "k$n", "", "", 0, 0, false, image = image)

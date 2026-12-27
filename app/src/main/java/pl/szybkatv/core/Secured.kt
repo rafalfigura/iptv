@@ -1,5 +1,7 @@
 package pl.szybkatv.core
 
+import pl.szybkatv.Texts
+
 /** The answer of the Surfshark server to whether the public IP address belongs to Surfshark. */
 object Secured {
     const val URL = "https://my.surfshark.com/vpn/api/v1/server/user"
@@ -14,11 +16,13 @@ object Secured {
         return if (found.size == 1) found.first() == "true" else null
     }
 
-    /** The country in Polish; empty when the answer does not name one. */
-    fun country(body: String): String {
-        val code = text(body, "countryCode").uppercase(java.util.Locale.ROOT)
+    /** The country in the language of the app; empty when the answer does not name one. */
+    fun country(body: String): String = named(text(body, "countryCode"))
+
+    fun named(country: String): String {
+        val code = country.uppercase(java.util.Locale.ROOT)
         if (!Regex("[A-Z]{2}").matches(code) || code == "ZZ") return ""
-        return java.util.Locale("", code).getDisplayCountry(java.util.Locale("pl")).takeIf { it != code }.orEmpty()
+        return java.util.Locale("", code).getDisplayCountry(Texts.locale).takeIf { it != code }.orEmpty()
     }
 
     /** A text field of the same answer; empty when missing. */

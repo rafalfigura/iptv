@@ -1,5 +1,9 @@
 package pl.szybkatv.core
 
+import pl.szybkatv.R
+import pl.szybkatv.tr
+import pl.szybkatv.trn
+
 /** Rules for seeking and resuming films. */
 object Seek {
     const val BACK = 10_000L
@@ -39,16 +43,13 @@ object Seek {
     /** Watched: from 90% of the length, because few people watch the credits. Never without a known length. One threshold for films and episodes. */
     fun done(pos: Long, dur: Long) = dur > 0 && pos >= dur * 90 / 100
 
-    /** "Zostały 22 min", "Zostało 5 min", "Została 1 min". */
-    fun left(ms: Long): String {
-        val n = (ms + 59_999) / 60_000
-        val few = n % 10 in 2..4 && n % 100 !in 12..14
-        return (if (n == 1L) "Została" else if (few) "Zostały" else "Zostało") + " $n min"
-    }
+    /** "Zostały 22 min", "Zostało 5 min", "Została 1 min"; [inside] a line it starts with a small letter. */
+    fun left(ms: Long, inside: Boolean = false): String =
+        ((ms + 59_999) / 60_000).toInt().let { trn(R.plurals.left_min, it, it) }.let { t -> if (inside) t.replaceFirstChar { it.lowercase() } else t }
 
     fun daysAgo(then: Long, now: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
         fun date(t: Long) = Math.floorDiv(t + zone.getOffset(t), 86_400_000L)
-        return when (val d = date(now) - date(then)) { 0L -> "dzisiaj"; 1L -> "wczoraj"; else -> "$d dni temu" }
+        return when (val d = date(now) - date(then)) { 0L -> tr(R.string.today_long); 1L -> tr(R.string.yesterday_low); else -> tr(R.string.days_ago, d) }
     }
 
     fun time(ms: Long): String {

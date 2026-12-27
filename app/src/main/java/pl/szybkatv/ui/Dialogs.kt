@@ -3,8 +3,10 @@ package pl.szybkatv.ui
 import android.view.KeyEvent
 import android.app.Activity
 import android.app.AlertDialog
+import pl.szybkatv.R
 import pl.szybkatv.core.Quality
 import pl.szybkatv.core.Regions
+import pl.szybkatv.tr
 
 /** A menu opened by holding OK: releasing and repeats of the same press select nothing in it. */
 fun android.app.Dialog.ignoreHeldOk() {
@@ -18,13 +20,13 @@ fun android.app.Dialog.ignoreHeldOk() {
 
 /** Questions shared by the home screen and settings. */
 object Dialogs {
-    val QUALITY = arrayOf("każda", "od SD", "od HD", "od FHD", "tylko ${Quality.label(4)}")
-    val SORT = arrayOf("Jak na liście", "Alfabetycznie", "Najnowsze", "Ocena")
+    val QUALITY get() = arrayOf(tr(R.string.quality_any), tr(R.string.quality_sd), tr(R.string.quality_hd), tr(R.string.quality_fhd), tr(R.string.quality_only, Quality.label(4)))
+    val SORT get() = arrayOf(tr(R.string.sort_list), tr(R.string.sort_name), tr(R.string.sort_newest), tr(R.string.sort_rating))
 
     fun languages(set: Set<String>) = when (set.size) {
-        0 -> "wszystkie"
+        0 -> tr(R.string.all_low)
         1, 2, 3 -> set.joinToString(", ") { it.ifEmpty { "?" } }
-        else -> "${set.size} wybrane"
+        else -> tr(R.string.chosen_n, set.size)
     }
 
     /** Code and name with the number of items; selected ones at the top, so that they need not be searched for. */
@@ -43,10 +45,10 @@ object Dialogs {
                 val list = languageList(found, chosen)
                 val on = BooleanArray(list.size) { list[it].first in chosen }
                 fun save(set: Set<String>) { app.settings.regions = set; app.changed(); done() }
-                open = AlertDialog.Builder(a).setTitle("Które języki pokazywać?")
+                open = AlertDialog.Builder(a).setTitle(tr(R.string.languages_ask))
                     .setMultiChoiceItems(list.map { it.second }.toTypedArray(), on) { _, i, v -> on[i] = v }
-                    .setPositiveButton("Pokaż wybrane") { _, _ -> save(list.filterIndexed { i, _ -> on[i] }.map { it.first }.toSet()) }
-                    .setNeutralButton("Wszystkie") { _, _ -> save(emptySet()) }
+                    .setPositiveButton(tr(R.string.show_chosen)) { _, _ -> save(list.filterIndexed { i, _ -> on[i] }.map { it.first }.toSet()) }
+                    .setNeutralButton(tr(R.string.all_cap)) { _, _ -> save(emptySet()) }
                     .show()
             }
         }
@@ -63,7 +65,7 @@ object Dialogs {
                 addView(a.label(text, 14f, lines = 0), params(MATCH, WRAP))
             })
         }
-        return AlertDialog.Builder(a).setView(scroll).setPositiveButton("Zamknij", null).show().also {
+        return AlertDialog.Builder(a).setView(scroll).setPositiveButton(tr(R.string.close), null).show().also {
             it.window?.setLayout(a.resources.displayMetrics.widthPixels * 85 / 100, WRAP)
             scroll.requestFocus()
         }

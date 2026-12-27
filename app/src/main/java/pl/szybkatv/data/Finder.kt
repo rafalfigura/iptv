@@ -1,9 +1,11 @@
 package pl.szybkatv.data
 
+import pl.szybkatv.R
 import pl.szybkatv.core.Dictionary
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.People
 import pl.szybkatv.core.Search
+import pl.szybkatv.tr
 
 /** A search result; [why] says why it matches when the name does not show it. */
 class Hit(val id: Long, val why: String, val foreign: Boolean = false, /** Only similar: there was a typo. */ val fuzzy: Boolean = false)
@@ -29,7 +31,7 @@ class Finder(private val db: Db) {
         val text = Search.Text(raw)
         if (text.folded.length <= 2) return emptyList()
         val out = LinkedHashMap<Long, Hit>()
-        for ((id, name) in people(text.folded, q, person)) if (id !in out) out[id] = Hit(id, "w obsadzie: $name")
+        for ((id, name) in people(text.folded, q, person)) if (id !in out) out[id] = Hit(id, tr(R.string.in_cast, name))
         return out.values.toList()
     }
 
@@ -79,7 +81,7 @@ class Finder(private val db: Db) {
         val others = db.itemsInOrder(names.filter { it.title > 0 }.take(limit).map { it.id }).associateBy { it.id }
         fun add(f: Found) {
             val other = others[f.id]?.others?.getOrNull(f.title - 1)
-            out[f.id] = Hit(f.id, if (other == null) "" else "pasuje tytuł: $other", f.outside, f.rank == Search.FUZZY)
+            out[f.id] = Hit(f.id, if (other == null) "" else tr(R.string.title_matches, other), f.outside, f.rank == Search.FUZZY)
         }
         names.filter { it.rank != Search.FUZZY }.take(limit).forEach(::add)
         names.filter { it.rank == Search.FUZZY }.forEach { if (it.id !in out) add(it) }

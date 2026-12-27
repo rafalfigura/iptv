@@ -4,10 +4,12 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import pl.szybkatv.App
+import pl.szybkatv.R
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.RowOrder
 import java.io.File
 import java.text.Normalizer
+import pl.szybkatv.tr
 
 /**
  * Settings that can be carried to another device in a file: what is shown and how, never whose account it is.
@@ -24,7 +26,7 @@ class Config private constructor(
     class Group(val hidden: Set<String>, val print: Set<Int>, val strict: Boolean, val source: Long = 0)
 
     /** A number or a switch: where it stands in the file, its key in the app's settings and its name on screen. */
-    private class Field(val part: String, val name: String, val key: String, val label: String, val normal: Any, val range: IntRange = 0..0)
+    private class Field(val part: String, val name: String, val key: String, private val text: Int, val normal: Any, val range: IntRange = 0..0) { val label get() = tr(text) }
 
     /** What goes to which account; null when it is not certain and somebody has to choose. */
     fun match(app: App): List<Long?> {
@@ -41,18 +43,18 @@ class Config private constructor(
     fun summary(app: App, targets: List<Long?>): String {
         val now = of(app)
         val parts = ArrayList<String>()
-        if (languages != null && languages != now.languages) parts += "język treści"
+        if (languages != null && languages != now.languages) parts += tr(R.string.cfg_languages)
         for ((f, v) in values) if (now.values[f] != v) parts += f.label
-        if (rows.any { (t, r) -> now.rows[t].let { it == null || it.mode != r.mode || it.own != r.own || it.pins != r.pins || it.off != r.off } }) parts += "rzędy ekranu głównego"
+        if (rows.any { (t, r) -> now.rows[t].let { it == null || it.mode != r.mode || it.own != r.own || it.pins != r.pins || it.off != r.off } }) parts += tr(R.string.cfg_rows)
         val out = ArrayList<String>()
-        if (parts.isNotEmpty()) out += "Zmieni się: ${parts.joinToString(", ")}."
+        if (parts.isNotEmpty()) out += tr(R.string.cfg_changes, parts.joinToString(", "))
         for ((n, g) in groups.withIndex()) {
             val s = targets[n]?.let(app.db::source) ?: continue
             val old = app.db.hiddenKeys(s.id)
             if (old == g.hidden && app.settings.strict(s.id) == g.strict) continue
             val missing = app.db.categoryKeys(s.id).keys.let { here -> g.hidden.count { it !in here } }
-            out += "${s.name}: ukryte kategorie ${g.hidden.size}, teraz ${old.size}" + (if (missing > 0) " ($missing nie ma na liście, ukryją się, gdy się pojawią)" else "") +
-                (if (g.strict != app.settings.strict(s.id)) if (g.strict) ", tylko pozycje w wybranym języku" else ", także pozycje bez oznaczenia języka" else "") + "."
+            out += tr(R.string.cfg_hidden, s.name, g.hidden.size, old.size) + (if (missing > 0) tr(R.string.cfg_missing, missing) else "") +
+                (if (g.strict != app.settings.strict(s.id)) if (g.strict) tr(R.string.cfg_strict) else tr(R.string.cfg_not_strict) else "") + "."
         }
         return out.joinToString("\n")
     }
@@ -73,7 +75,7 @@ class Config private constructor(
             val here = app.db.sources().map { it.id }
             val pairs = groups.withIndex().mapNotNull { (n, g) -> targets[n]?.takeIf { it in here }?.let { it to g } }
             app.db.replaceHidden(pairs.associate { (id, g) -> id to g.hidden }) {
-                if (!s.put(prefs)) throw java.io.IOException("Nie udało się zapisać ustawień")
+                if (!s.put(prefs)) throw java.io.IOException(tr(R.string.cfg_save_failed))
                 for ((id, g) in pairs) s.setStrict(id, g.strict)
             }
             if (s.join != join) app.db.rejoin()
@@ -97,13 +99,13 @@ class Config private constructor(
         private val KINDS = TYPES.drop(1)
 
         private val FIELDS = listOf(
-            Field("content", "quality", "quality", "jakość", 0, 0..4), Field("content", "mergeVersions", "join", "łączenie wersji", true),
-            Field("content", "adult", "adult", "treści dla dorosłych", false), Field("content", "sort", "sort", "sortowanie", 0, 0..3),
-            Field("content", "rowLimit", "rowLimit", "liczba rzędów", 0, 0..Int.MAX_VALUE),
-            Field("playback", "autoNext", "autoNext", "następny odcinek", true), Field("playback", "askResume", "askResume", "pytanie o wznowienie", true),
-            Field("playback", "subtitleSize", "subtitleSize", "rozmiar napisów", 1, 0..2), Field("playback", "subtitleBox", "subtitleBox", "tło napisów", false),
-            Field("other", "refreshHours", "listEvery", "częstotliwość odświeżania", 24, 0..168),
-            Field("other", "wikidata", "wikidata", "Wikidata", true), Field("other", "autoUpdate", "autoUpdate", "automatyczne aktualizacje", true),
+            Field("content", "quality", "quality", R.string.cfg_quality, 0, 0..4), Field("content", "mergeVersions", "join", R.string.cfg_join, true),
+            Field("content", "adult", "adult", R.string.cfg_adult, false), Field("content", "sort", "sort", R.string.cfg_sort, 0, 0..3),
+            Field("content", "rowLimit", "rowLimit", R.string.cfg_row_limit, 0, 0..Int.MAX_VALUE),
+            Field("playback", "autoNext", "autoNext", R.string.cfg_auto_next, true), Field("playback", "askResume", "askResume", R.string.cfg_ask_resume, true),
+            Field("playback", "subtitleSize", "subtitleSize", R.string.cfg_subtitle_size, 1, 0..2), Field("playback", "subtitleBox", "subtitleBox", R.string.cfg_subtitle_box, false),
+            Field("other", "refreshHours", "listEvery", R.string.cfg_refresh, 24, 0..168),
+            Field("other", "wikidata", "wikidata", R.string.wikidata, true), Field("other", "autoUpdate", "autoUpdate", R.string.cfg_auto_update, true),
         )
 
         private fun file(app: App) = File(app.filesDir, "przed-wczytaniem.json")
@@ -140,13 +142,13 @@ class Config private constructor(
 
         /** Unknown fields are skipped; anything of a wrong type or out of range rejects the whole file. */
         fun parse(text: String, copy: Boolean = false): Config {
-            if (depth(text) > 12) throw Bad("To nie jest plik konfiguracji Szybkiej TV")
-            val o = try { JSONObject(text.trim().removePrefix("\uFEFF")) } catch (e: JSONException) { throw Bad("Plik jest uszkodzony albo niepełny") }
-            if (o.opt("app") != APP) throw Bad("To nie jest plik konfiguracji Szybkiej TV")
-            val format = o.opt("format") as? Int ?: throw Bad("Brak numeru formatu")
-            if (format > FORMAT) throw Bad("Plik jest z nowszej wersji aplikacji. Najpierw ją zaktualizuj.")
-            if (format < 1) throw Bad("Nieznany format pliku")
-            fun wrong(name: String): Nothing = throw Bad("Zła wartość: $name")
+            if (depth(text) > 12) throw Bad(tr(R.string.cfg_not_ours))
+            val o = try { JSONObject(text.trim().removePrefix("\uFEFF")) } catch (e: JSONException) { throw Bad(tr(R.string.cfg_damaged)) }
+            if (o.opt("app") != APP) throw Bad(tr(R.string.cfg_not_ours))
+            val format = o.opt("format") as? Int ?: throw Bad(tr(R.string.cfg_no_format))
+            if (format > FORMAT) throw Bad(tr(R.string.cfg_newer))
+            if (format < 1) throw Bad(tr(R.string.cfg_unknown_format))
+            fun wrong(name: String): Nothing = throw Bad(tr(R.string.cfg_wrong, name))
             fun part(from: JSONObject, name: String) = when (val v = from.opt(name)) { null -> null; is JSONObject -> v; else -> wrong(name) }
             fun list(from: JSONObject, name: String): List<Any>? = when (val v = from.opt(name)) { null -> null; is JSONArray -> List(v.length()) { v.get(it) }; else -> wrong(name) }
             fun texts(from: JSONObject, name: String) = list(from, name)?.map { (it as? String)?.takeIf { t -> t.length <= NAME_MAX } ?: wrong(name) }?.distinct()

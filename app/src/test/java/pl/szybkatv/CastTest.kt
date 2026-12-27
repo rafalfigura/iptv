@@ -38,7 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** Photos of the cast in the details and in the search. Everything here is made up; SHOTS=directory saves pictures. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CastTest {
     private val app = RuntimeEnvironment.getApplication() as App

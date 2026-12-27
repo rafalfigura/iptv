@@ -41,7 +41,7 @@ import java.util.Locale
 
 /** The same things can be done with an item wherever it is shown. Everything here is made up; SHOTS=directory saves pictures. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], application = App::class, qualifiers = "pl-w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ActionsTest {
     private val app = RuntimeEnvironment.getApplication() as App
@@ -160,7 +160,7 @@ class ActionsTest {
         assertEquals(listOf("Odtwórz", "Szczegóły i odcinki", "Dodaj do ulubionych", "Dodaj do obejrzenia"), look("Gwiezdna przystan", "wyszukiwarka-serial"))
         // The change shows at once and the selection stays on the button.
         focus(inPanel(a)[3]); inPanel(a)[3].performClick(); settle(20)
-        assertEquals("Usuń z do obejrzenia", "${inPanel(a)[3].text}"); assertSame(inPanel(a)[3], focused(a)); assertTrue(one("Gwiezdna przystan").watch)
+        assertEquals("Usuń z „Do obejrzenia”", "${inPanel(a)[3].text}"); assertSame(inPanel(a)[3], focused(a)); assertTrue(one("Gwiezdna przystan").watch)
         assertTrue("the description does not disappear", views(panel(a).parent as View).any { (it as? TextView)?.text.toString().startsWith("Załoga") })
     }
 
