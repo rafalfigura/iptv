@@ -113,8 +113,9 @@ class CoreTest {
     }
 
     @Test fun seeking() {
-        assertEquals(-10_000L, Seek.step(false, 0)); assertEquals(30_000L, Seek.step(true, 100))
-        assertEquals(60_000L, Seek.step(true, 2_000)); assertEquals(-300_000L, Seek.step(false, 6_000))
+        assertEquals(-10_000L, Seek.step(false)); assertEquals(30_000L, Seek.step(true))
+        assertEquals(30f, Seek.speed(0, 7_200_000)); assertEquals(480f, Seek.speed(9_000, 7_200_000)); assertEquals("krótki film", 30f, Seek.speed(9_000, 60_000)); assertEquals("bez długości", 300f, Seek.speed(9_000, -1))
+        (0L..6_000L step 100).map { Seek.speed(it, 7_200_000) }.zipWithNext { x, y -> assertTrue("nie zwalnia", y >= x) }
         assertEquals(0L, Seek.target(5_000, -10_000, 100_000)); assertEquals(97_000L, Seek.target(90_000, 30_000, 100_000))
         assertEquals("0:42", Seek.time(42_500)); assertEquals("1:02:03", Seek.time(3_723_000))
         assertFalse(Seek.canResume(30_000, 600_000)); assertTrue(Seek.canResume(31_000, 600_000))

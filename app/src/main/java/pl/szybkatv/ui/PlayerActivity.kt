@@ -30,6 +30,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -81,10 +82,15 @@ class PlayerActivity : Activity() {
     private var startAt = 0L
     private var loaded = false
     private var marked = false
-    /** Seek target while a key is held; -1 when nobody is seeking. */
-    private var seekTo = -1L
-    private var seekHeldFrom = 0L
-    private var seekLast = 0L
+    private val seeker by lazy {
+        Seeker(ui, { player }, ::draw) { at ->
+            startAt = at
+            ui.seekingDone()
+            handler.postDelayed({ save() }, 1000)
+            // The bar may have hidden in the meantime, but it must not come back after leaving.
+            if (player != null) peek()
+        }
+    }
     /** How long the current item has really been watched. */
     private var watched = 0L
     private var playingFrom = 0L
@@ -132,7 +138,11 @@ class PlayerActivity : Activity() {
         app.setPlaying(this, true)
         val p = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             // A short start buffer, so that channels switch quickly.
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_500).build())
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(if (PlayQueue.isLive) 15_000 else 50_000, 50_000, 1_000, 2_500)
+                // A film also keeps what has just been played, so that a step back does not ask the server.
+                .setBackBuffer(if (PlayQueue.isLive) 0 else Seek.BEHIND.toInt(), true).build())
+            // After seeking, the nearest full frame shows much sooner than the exact place; too far a frame would undo a short step.
+            .setSeekParameters(SeekParameters(5_000_000, 5_000_000))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true
             )
@@ -166,7 +176,7 @@ class PlayerActivity : Activity() {
     private fun shut() {
         if (player == null) return
         // After returning, the film waits for the viewer at the same place. An unanswered question about resuming is asked again.
-        if (!PlayQueue.isLive) { away = if (current != null && !PlayQueue.ask) position() else -1; paused = true }
+        if (!PlayQueue.isLive) { away = if (current == null || PlayQueue.ask) -1 else if (seeker.active) seeker.from else position(); paused = true }
         unregisterReceiver(output)
         save()
         dropWatched()
@@ -178,7 +188,7 @@ class PlayerActivity : Activity() {
         player = null
         request++
         ui.closeAsk(); ui.closeCard(); ui.channels.close()
-        seekTo = -1
+        seeker.reset(); ui.seekingDone()
         app.setPlaying(this, false)
     }
 
@@ -190,6 +200,7 @@ class PlayerActivity : Activity() {
         if (n == 0) return finish()
         val i = ((index % n) + n) % n
         save()
+        seeker.restart(); ui.seekingDone()
         current = null
         feed.close(player)
         account = null
@@ -267,7 +278,7 @@ class PlayerActivity : Activity() {
         ui.say(notice)
         loaded = true
         if (since == 0L) since = SystemClock.elapsedRealtime()
-        feed.open(p, url, start, item.userAgent, item.referer, account, account?.let { app.settings.connections(it.id) } ?: 1, play = !paused && !muted)
+        feed.open(p, url, start, item.userAgent, item.referer, account, account?.let { app.settings.connections(it.id) } ?: 1, play = !paused && !muted && !seeker.stopped)
     }
 
     /** Where the film is; until it loads, the place it was going to start from counts. */
@@ -299,7 +310,10 @@ class PlayerActivity : Activity() {
     }
 
     private val listener = object : Player.Listener {
+        override fun onRenderedFirstFrame() = seeker.frameSeen()
+
         override fun onPlayerError(error: PlaybackException) {
+            seeker.failed()
             val http = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
             Log.i("SzybkaTV", "Błąd: ${current?.title}: ${error.errorCodeName}${if (http != null) " HTTP $http" else ""}, próba ${retries + 1}, po ${SystemClock.elapsedRealtime() - since} ms")
             val item = current
@@ -507,7 +521,7 @@ class PlayerActivity : Activity() {
     private fun save() {
         val p = player ?: return
         val item = current ?: return
-        if (PlayQueue.isLive || !loaded || !counted || p.duration <= 0 || p.playbackState == Player.STATE_IDLE) return
+        if (PlayQueue.isLive || !loaded || seeker.active || !counted || p.duration <= 0 || p.playbackState == Player.STATE_IDLE) return
         store(item, p.currentPosition, p.duration)
     }
 
@@ -597,10 +611,10 @@ class PlayerActivity : Activity() {
             "Poprzedni kanał" to ::previousChannel, "Program dnia" to ::dayPanel, "Program TV" to ::allGuide, star), right, 0)
         else ui.buttons(listOfNotNull<Pair<String, () -> Unit>>(
             "−10 s" to { jump(-10_000) }, (if (p.playWhenReady) "Pauza" else "Odtwórz") to { togglePause() }, "+30 s" to { jump(30_000) },
-            "Od początku" to { p.seekTo(0); startAt = 0; touch() }, if (hasNext) "Następny odcinek" to { choose(PlayQueue.index + 1) } else null, star), right, 1)
+            "Od początku" to { seeker.reset(); ui.seekingDone(); p.seekTo(0); startAt = 0; touch() }, if (hasNext) "Następny odcinek" to { choose(PlayQueue.index + 1) } else null, star), right, 1)
     }
 
-    private val hide = Runnable { if (!ui.panelOpen && !ui.asking && (PlayQueue.isLive || player?.playWhenReady == true)) ui.show(PlayerUi.Mode.HIDDEN) }
+    private val hide = Runnable { if (!seeker.active && !ui.panelOpen && !ui.asking && (PlayQueue.isLive || player?.playWhenReady == true)) ui.show(PlayerUi.Mode.HIDDEN) }
 
     /** Every key postpones hiding by 4 seconds. */
     private fun touch() { handler.removeCallbacks(hide); handler.postDelayed(hide, 4_000) }
@@ -622,9 +636,11 @@ class PlayerActivity : Activity() {
         val p = player ?: return
         if (ui.mode == PlayerUi.Mode.HIDDEN) return
         if (PlayQueue.isLive) return guide()
-        val at = if (seekTo >= 0) seekTo else position()
         val dur = p.duration
-        ui.time.text = (if (seekTo >= 0) "» " else "") + Seek.time(at)
+        // The texts beside the bar stay as they are: changing them with every frame would lay out the whole row.
+        if (seeker.active) return ui.seeking(if (dur > 0) seeker.shown / dur else 0f, Seek.time(seeker.target))
+        val at = position()
+        ui.time.text = Seek.time(at)
         ui.total.text = if (dur > 0) Seek.time(dur) else ""
         ui.end.text = if (dur > 0) "koniec o ${hour(System.currentTimeMillis() + dur - at)}" else ""
         ui.bar.show(if (dur > 0) at.toFloat() / dur else 0f)
@@ -758,7 +774,7 @@ class PlayerActivity : Activity() {
     private fun nextCard() {
         val p = player ?: return
         val left = p.duration - p.currentPosition
-        if (!hasNext || cardOff || !p.playWhenReady || !app.settings.autoNext || seekTo >= 0 || p.duration < 120_000 || left > 15_000 || p.playbackState != Player.STATE_READY) {
+        if (!hasNext || cardOff || !p.playWhenReady || !app.settings.autoNext || seeker.active || p.duration < 120_000 || left > 15_000 || p.playbackState != Player.STATE_READY) {
             if (ui.cardOpen) ui.closeCard()
             return
         }
@@ -786,6 +802,7 @@ class PlayerActivity : Activity() {
 
     private fun togglePause(play: Boolean = player?.playWhenReady == false) {
         val p = player ?: return
+        seeker.commit()
         paused = !play
         muted = false
         p.playWhenReady = play
@@ -799,36 +816,28 @@ class PlayerActivity : Activity() {
     private fun jump(by: Long) {
         val p = player ?: return
         if (!p.isCurrentMediaItemSeekable) return Toast.makeText(this, "Tego strumienia nie da się przewijać", Toast.LENGTH_SHORT).show()
-        startAt = Seek.target(position(), by, p.duration)
-        p.seekTo(startAt)
-        draw(); touch()
+        seeker.by(by, position()); touch()
     }
 
-    /** A held key only moves the target; the server gets one request after it is released. */
-    private fun seekKey(forward: Boolean, down: Boolean) {
+    /** Repeats of a held key change nothing: [Seeker] moves with the frames of the screen. */
+    private fun seekKey(forward: Boolean, down: Boolean, first: Boolean) {
         val p = player ?: return
-        val now = SystemClock.uptimeMillis()
-        if (!down) {
-            if (seekTo >= 0) { p.seekTo(seekTo); startAt = seekTo; seekTo = -1; handler.postDelayed({ save() }, 1000); peek() }
-            return
-        }
-        if (seekTo < 0) {
+        if (!down) return seeker.release()
+        if (!first) return touch()
+        if (!seeker.active) {
             if (p.playbackState == Player.STATE_IDLE || p.duration <= 0 && !p.isCurrentMediaItemSeekable) return
             if (!p.isCurrentMediaItemSeekable) {
                 ui.say("Tego strumienia nie da się przewijać.")
                 handler.postDelayed({ if (p.playbackState == Player.STATE_READY) ui.say("") }, 2500)
                 return
             }
-            seekTo = position()
-            seekHeldFrom = now
-            seekLast = 0
         }
-        // Big jumps fly more slowly, so that they can be aimed.
-        if (now - seekLast < if (now - seekHeldFrom < 1_500) 180 else 300) return
-        seekLast = now
-        seekTo = Seek.target(seekTo, Seek.step(forward, now - seekHeldFrom), p.duration)
         peek()
+        seeker.press(forward, position())
     }
+
+    /** The release of a key does not come to a screen covered by something else. */
+    override fun onWindowFocusChanged(on: Boolean) { super.onWindowFocusChanged(on); if (!on && player != null) seeker.release() }
 
     private fun blocked() = when (app.vpn.state) {
         Vpn.State.CHECKING -> "Sprawdzam Surfsharka…"
@@ -854,6 +863,7 @@ class PlayerActivity : Activity() {
     private fun back() {
         when {
             ui.asking -> finish()
+            seeker.active -> seeker.cancel()
             ui.channels.isOpen -> ui.channels.close()
             ui.panelOpen -> { ui.closePanel(); touch() }
             ui.cardOpen -> { cardOff = true; ui.closeCard() }
@@ -926,8 +936,8 @@ class PlayerActivity : Activity() {
     /** Playback keys work with the controls open too. */
     private fun mediaKey(key: Int, down: Boolean, first: Boolean): Boolean {
         when (key) {
-            KeyEvent.KEYCODE_MEDIA_REWIND -> seekKey(false, down)
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seekKey(true, down)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> seekKey(false, down, first)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seekKey(true, down, first)
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> if (first) togglePause()
             KeyEvent.KEYCODE_MEDIA_PLAY -> if (first) togglePause(true)
             KeyEvent.KEYCODE_MEDIA_PAUSE -> if (first) togglePause(false)
@@ -941,8 +951,8 @@ class PlayerActivity : Activity() {
 
     private fun vodKey(event: KeyEvent, down: Boolean, first: Boolean): Boolean {
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> seekKey(false, down)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> seekKey(true, down)
+            KeyEvent.KEYCODE_DPAD_LEFT -> seekKey(false, down, first)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> seekKey(true, down, first)
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (first) full()
             else -> return super.dispatchKeyEvent(event)
         }

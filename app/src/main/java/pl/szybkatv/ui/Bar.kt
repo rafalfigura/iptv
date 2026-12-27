@@ -1,22 +1,19 @@
 package pl.szybkatv.ui
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.view.View
-import android.widget.LinearLayout
 
-/** A thin progress bar; disappears at zero. */
-class Bar(context: Context) : LinearLayout(context) {
-    private val done = View(context).apply { setBackgroundColor(ACCENT) }
-    private val rest = View(context)
-    init {
-        setBackgroundColor(0x99000000.toInt())
-        addView(done, params(0, MATCH, 0f)); addView(rest, params(0, MATCH, 1f))
-    }
+/** A thin progress bar; disappears at zero. A change only redraws it, so it can move with every frame. */
+class Bar(context: Context) : View(context) {
+    private val paint = Paint().apply { color = ACCENT }
+    private var part = 0f
+    init { setBackgroundColor(0x99000000.toInt()) }
     fun show(part: Float) {
         visible(part > 0f)
         val p = part.coerceIn(0f, 1f)
-        (done.layoutParams as LayoutParams).weight = p
-        (rest.layoutParams as LayoutParams).weight = 1f - p
-        done.requestLayout()
+        if (p != this.part) { this.part = p; invalidate() }
     }
+    override fun onDraw(canvas: Canvas) = canvas.drawRect(0f, 0f, width * part, height.toFloat(), paint)
 }

@@ -7,6 +7,7 @@ A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and S
 - Versions of the same title are merged into one tile, and a channel that fails switches to another source.
 - Search also looks through the TV guide, up to a week ahead: a broadcast shows its channel, day and hour and has its own icon.
 - While a channel is playing, right on the remote opens the list of channels with what is on now.
+- Left and right seek in a film: quick presses add up to one jump, and a held key glides and shows single frames of the passed places.
 - A held OK on an episode shows its description, date and length, when the account or TMDB has them.
 - A future broadcast in the guide can have a reminder: a card two minutes before, also over other apps once the viewer allows it in Android.
 - Films and series opened before show at once from stored data; the server only corrects them.

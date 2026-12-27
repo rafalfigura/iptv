@@ -1,6 +1,8 @@
 package pl.szybkatv
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.media.AudioManager
 import android.os.Looper
 import android.view.KeyEvent
@@ -23,6 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import pl.szybkatv.data.Episode
 import pl.szybkatv.data.Vpn
 import pl.szybkatv.ui.PlayQueue
@@ -30,6 +33,7 @@ import pl.szybkatv.ui.Playable
 import pl.szybkatv.ui.PlayerActivity
 import pl.szybkatv.ui.PlayerUi
 import pl.szybkatv.ui.hour
+import java.io.File
 import java.lang.reflect.Proxy
 import java.time.Duration
 
@@ -39,7 +43,7 @@ import java.time.Duration
 class PauseTest {
     /** A player without network and decoders: remembers only the state the screen asks about. */
     private class Fake {
-        var play = false; var state = Player.STATE_READY; var pos = 100_000L; var dur = 1_000_000L; var opened = 0
+        var play = false; var state = Player.STATE_READY; var pos = 100_000L; var dur = 1_000_000L; var opened = 0; var ahead = 60_000L; val seeks = ArrayList<Long>()
         val it = Proxy.newProxyInstance(ExoPlayer::class.java.classLoader, arrayOf(ExoPlayer::class.java)) { p, m, a ->
             when (m.name) {
                 "getPlayWhenReady" -> play
@@ -50,7 +54,8 @@ class PauseTest {
                 "stop" -> { state = Player.STATE_IDLE; null }
                 "getPlaybackState" -> state
                 "getCurrentPosition" -> pos
-                "seekTo" -> { pos = a!!.last() as Long; null }
+                "seekTo" -> { pos = a!!.last() as Long; seeks += pos; null }
+                "getBufferedPosition" -> pos + ahead
                 "setMediaSource" -> { (a!!.getOrNull(1) as? Long)?.let { x -> pos = x }; null }
                 "getDuration" -> dur
                 "isCurrentMediaItemSeekable" -> true
@@ -92,7 +97,7 @@ class PauseTest {
         control = Robolectric.buildActivity(PlayerActivity::class.java).setup(); a = control.get(); ready()
         swap()
     }
-    @After fun stop() { control.pause().stop().destroy() }
+    @After fun stop() { control.pause().stop().destroy(); ShadowChoreographer.reset() }
 
     @Test fun playsAtOnceFromTheTile() { control.pause().stop().destroy(); control = Robolectric.buildActivity(PlayerActivity::class.java).setup(); a = control.get(); ready(); assertTrue(real!!.playWhenReady) }
 
@@ -167,6 +172,65 @@ class PauseTest {
         press(KeyEvent.KEYCODE_DPAD_CENTER); assertTrue(fake.play)
         listener.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         vpn(false); vpn(true); assertTrue(fake.play)
+    }
+
+    // --- seeking ---
+
+    private val view get() = a.window.decorView
+    private fun key(code: Int, action: Int, repeat: Int = 0) = a.dispatchKeyEvent(KeyEvent(0, 0, action, code, repeat))
+    /** The screen refreshes only as the clock moves; otherwise gliding would never let the looper rest. */
+    private fun frames() { ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(Duration.ofMillis(16)) }
+    private fun pass(ms: Int) { repeat(ms / 16 + 1) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }; settle() }
+    private fun shot(name: String) {
+        val dir = System.getenv("SHOTS") ?: return
+        val b = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888); view.draw(Canvas(b))
+        File(dir).mkdirs(); File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun shortPressInMemoryIsInstant() {
+        frames()
+        press(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals(listOf(130_000L), fake.seeks); assertTrue("gra dalej", fake.play)
+        press(KeyEvent.KEYCODE_DPAD_LEFT); assertEquals(listOf(130_000L, 120_000L), fake.seeks)
+    }
+
+    @Test fun quickPressesAskTheServerOnce() {
+        frames(); fake.ahead = 5_000
+        repeat(4) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }; assertTrue("${fake.seeks}", fake.seeks.isEmpty()); assertTrue("w tym czasie gra", fake.play)
+        pass(600); assertEquals(listOf(220_000L), fake.seeks); assertTrue(fake.play)
+    }
+
+    @Test fun heldKeyGlidesAndShowsFrames() {
+        frames(); fake.ahead = 0; fake.dur = 7_200_000
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_DOWN); pass(1_500)
+        assertFalse("film stoi", fake.play); assertEquals("następna klatka czeka na poprzednią", 1, fake.seeks.size)
+        listener.onRenderedFirstFrame(); pass(1_500); assertEquals(2, fake.seeks.size)
+        listener.onRenderedFirstFrame(); pass(1_000); assertEquals(3, fake.seeks.size)
+        shot("przewijanie")
+        assertEquals("rosną", fake.seeks.sorted(), fake.seeks); assertTrue("${fake.seeks}", fake.seeks.last() > 300_000)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_UP); settle()
+        assertTrue("gra od nowego miejsca", fake.play); assertTrue(fake.pos >= fake.seeks[2]); val n = fake.seeks.size
+        pass(3_000); assertEquals("bez dalszych pytań", n, fake.seeks.size)
+    }
+
+    @Test fun backCancelsGliding() {
+        frames(); key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_DOWN); pass(2_000); assertTrue(fake.pos > 100_000)
+        press(KeyEvent.KEYCODE_BACK); assertEquals(100_000L, fake.pos); assertTrue(fake.play); assertFalse(a.isFinishing)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_UP); pass(1_000); assertEquals("puszczenie nic już nie robi", 100_000L, fake.pos)
+    }
+
+    @Test fun pausedFilmStaysPausedAfterGliding() {
+        frames(); press(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        key(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.ACTION_DOWN); pass(2_000); key(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.ACTION_UP); pass(500)
+        assertTrue(fake.pos > 130_000); assertFalse(fake.play)
+    }
+
+    /** A server that refuses quick questions gets no more of them, but the film still goes where the viewer wanted. */
+    @Test fun refusalWhileGlidingStopsTheFrames() {
+        frames(); fake.dur = 7_200_000
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_DOWN); pass(1_000); assertEquals(1, fake.seeks.size)
+        fake.state = Player.STATE_IDLE; listener.onPlayerError(PlaybackException("x", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)); pass(4_000)
+        assertEquals("otwarte ponownie", 1, fake.opened); assertFalse("wciąż stoi", fake.play); assertEquals(1, fake.seeks.size)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_UP); pass(500); assertEquals(2, fake.seeks.size); assertTrue(fake.pos > 300_000); assertTrue(fake.play)
     }
 
     private fun hdmi(on: Boolean) { app.sendBroadcast(Intent(AudioManager.ACTION_HDMI_AUDIO_PLUG).putExtra(AudioManager.EXTRA_AUDIO_PLUG_STATE, if (on) 1 else 0)); settle() }

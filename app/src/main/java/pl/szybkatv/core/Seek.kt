@@ -5,15 +5,28 @@ object Seek {
     const val BACK = 10_000L
     const val FORWARD = 30_000L
 
-    /** The jump for a key held for [heldMs]; the longer, the bigger. */
-    fun step(forward: Boolean, heldMs: Long): Long {
-        val size = when {
-            heldMs < 1_500 -> if (forward) FORWARD else BACK
-            heldMs < 5_000 -> 60_000L
-            else -> 300_000L
-        }
-        return if (forward) size else -size
+    /** How much of a film stays in memory behind the current place: a step back, and a little for what plays before the key is released. */
+    const val BEHIND = 12_000L
+    /** How long a key is held before the film starts gliding. */
+    const val HOLD = 400L
+    /** How long a jump waits for another press before the server is asked. */
+    const val WAIT = 450L
+    /** Between frames shown while gliding, and how long to wait for one that does not come. */
+    const val FRAME = 700L
+    const val PATIENCE = 5_000L
+    /** Closer than this the same frame is good enough. */
+    const val NEAR = 3_000L
+
+    /** The jump for one short press. */
+    fun step(forward: Boolean) = if (forward) FORWARD else -BACK
+
+    /** How many times faster than normal a key held for [ms] glides: starts gently, and after 5 s crosses the whole film in 15 s. */
+    fun speed(ms: Long, duration: Long): Float {
+        val top = (if (duration > 0) duration / 15_000f else 300f).coerceIn(SLOW, 600f)
+        val x = (ms / 5_000f).coerceIn(0f, 1f)
+        return SLOW + (top - SLOW) * x * x * (3 - 2 * x)
     }
+    private const val SLOW = 30f
 
     fun target(from: Long, step: Long, duration: Long): Long {
         val end = if (duration > 0) maxOf(0, duration - 3_000) else Long.MAX_VALUE

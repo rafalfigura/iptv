@@ -71,10 +71,14 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
     private val ask = activity.column().apply { background = context.box(PANEL, 9); setPadding(dp(22), dp(18), dp(22), dp(18)); visible(false) }
     private val card = activity.column().apply { background = context.box(PANEL, 9); setPadding(dp(16), dp(12), dp(16), dp(12)); visible(false) }
 
+    /** The time above the bar while seeking. Its size is fixed, so a new text does not lay out the screen again. */
+    private val mark = text(17f, bold = true).apply { gravity = Gravity.CENTER; background = context.box(PANEL, 9); visible(false) }
+
     val channels = ChannelList(activity).apply { visible(false) }
 
     init {
         addView(top, LayoutParams(MATCH, WRAP, Gravity.TOP)); addView(bottom, LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        addView(mark, LayoutParams(dp(MARK), dp(36)))
         addView(message, LayoutParams(WRAP, WRAP, Gravity.CENTER).apply { setMargins(dp(120), 0, dp(120), 0) })
         addView(card, LayoutParams(dp(285), WRAP, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(30), dp(30)) })
         addView(ask, LayoutParams(dp(360), WRAP, Gravity.CENTER))
@@ -97,6 +101,20 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
         strip.visible(m == Mode.FULL && strip.tiles.isNotEmpty()); seasonTitle.visible(strip.visibility == View.VISIBLE)
         if (m == Mode.FULL && was != Mode.FULL) { strip.toCurrent(); (buttons.findViewWithTag<View>(START) ?: buttons.getChildAt(0))?.requestFocus() }
     }
+
+    /** Moves the bar and the time above it; called with every frame while seeking. */
+    fun seeking(part: Float, time: String) {
+        bar.show(part)
+        bar.visibility = View.VISIBLE
+        if (mark.text.toString() != time) mark.text = time
+        // Right after the bar appears it has no place yet; the next frame has it.
+        if (bottom.top <= 0 || bar.width <= 0) return
+        val at = (bar.parent as View).left + bar.left + part.coerceIn(0f, 1f) * bar.width
+        mark.translationX = (at - dp(MARK) / 2f).coerceIn(dp(30).toFloat(), (width - dp(30) - dp(MARK)).toFloat())
+        mark.translationY = (bottom.top - dp(36 + 8)).toFloat()
+        mark.visible(true)
+    }
+    fun seekingDone() = mark.visible(false)
 
     fun link(ok: Boolean, problem: String, place: String) {
         dot.background = context.box(if (problem.isEmpty()) GOOD else if (ok) WAIT else BAD, radius = 5)
@@ -276,5 +294,5 @@ class PlayerUi(private val activity: Activity, live: Boolean) : FrameLayout(acti
         (into.getChildAt(2) as ViewGroup).getChildAt(0).requestFocus()
     }
 
-    private companion object { const val START = "start"; val LOOK = Look.RECENT }
+    private companion object { const val START = "start"; const val MARK = 96; val LOOK = Look.RECENT }
 }
