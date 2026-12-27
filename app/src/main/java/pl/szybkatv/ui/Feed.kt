@@ -128,6 +128,9 @@ class Feed(
         override fun close() { r?.close(); r = null; if (told) { told = false; transferEnded() } }
     }
 
+    /** Up to which ms the film can play without the network: what the player holds in memory and, after that, the reserve on the disk. */
+    fun ready(p: ExoPlayer) = p.bufferedPosition + maxOf(0, reserve)
+
     /** Called often, on the thread of the player: its length tells how many bytes 15 minutes are. */
     fun look(p: ExoPlayer) { stored?.ahead?.duration = p.duration }
 
