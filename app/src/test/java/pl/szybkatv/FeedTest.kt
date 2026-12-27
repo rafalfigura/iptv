@@ -35,6 +35,7 @@ class FeedTest {
     private val dir = File(context.cacheDir, Feed.DIR)
     private val server = ServerSocket(0, 50, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
     private val base = "http://127.0.0.1:${server.localPort}"
+    private val http = OkHttpClient()
     /** The first byte of every request. */
     private val asked = CopyOnWriteArrayList<Int>()
     /** Each connection breaks after this many bytes. */
@@ -54,7 +55,6 @@ class FeedTest {
             o.write(film, from, minOf(every, film.size - from)); o.flush()
         } } catch (_: IOException) {} } } } catch (_: IOException) {} }
     }
-    private val http = OkHttpClient()
     private val feed = Feed(Line { http }, dir) { if (!vpn) throw Vpn.Blocked("no VPN") }
     private val account = Source(1, "konto", true, base, "u", "p", "", 0)
     private val p = ExoPlayer.Builder(context).setUsePlatformDiagnostics(false).build()
