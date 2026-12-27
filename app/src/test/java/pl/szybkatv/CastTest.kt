@@ -45,6 +45,8 @@ class CastTest {
     private val db get() = app.db
     private val asked = CopyOnWriteArrayList<String>()
     private var works = true
+    /** While set, the internet does not answer. */
+    @Volatile private var gate: java.util.concurrent.CountDownLatch? = null
     private val long = "Załoga małego statku wyrusza w podróż, która miała trwać tydzień. Po awarii napędu trafia na nieznaną planetę i musi znaleźć drogę do domu. ".repeat(6).trim()
     private val cast = listOf("Anna Przykładowa" to "Kapitan Lena", "Jan Zmyślony" to "Mechanik", "Ewa Nieistniejąca" to "Doktor Róg", "Piotr Wymyślny" to "Nawigator", "Zofia Fikcyjna" to "Głos statku",
         "Adam Niebyły" to "Admirał", "Olga Umowna" to "Ida", "Marek Pozorny" to "Strażnik", "Iga Zmyślona" to "Pilotka", "Jerzy Bajeczny" to "Kucharz")
@@ -74,6 +76,7 @@ class CastTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val client = OkHttpClient.Builder().addInterceptor(Interceptor { x ->
             asked += x.request().url.toString()
+            gate?.await(60, java.util.concurrent.TimeUnit.SECONDS)
             val b = answer(x.request().url)
             Response.Builder().request(x.request()).protocol(Protocol.HTTP_1_1).code(if (b == null) 500 else 200).message("x").body((b ?: ByteArray(0)).toResponseBody("application/json".toMediaType())).build()
         }).build()
@@ -167,5 +170,35 @@ class CastTest {
             val r = Rect(); assertTrue(p[0].getGlobalVisibleRect(r)); assertEquals("the whole photo", p[0].height, r.height())
             assertTrue("the description stays: ${plot.maxLines}", plot.maxLines >= 4)
         }
+    }
+
+    private fun ghosts(a: Activity) = views(a.window.decorView).filterIsInstance<Shimmer>().count { it.isShown }
+    private fun texts(a: Activity) = views(a.window.decorView).filterIsInstance<TextView>().filter { it.isShown }.map { "${it.text}" }
+    private fun shut() { gate = java.util.concurrent.CountDownLatch(1) }
+    private fun answer() { gate!!.countDown(); gate = null; settle(80) }
+
+    @Test fun shapesWhileDetailsLoad() {
+        shut()
+        val a = open(DetailActivity::class.java, one("Gwiezdna noc").id); shot(a, "shimmer-film")
+        assertEquals("description and cast", 2, ghosts(a)); assertTrue(people(a).isEmpty())
+        answer(); assertEquals(0, ghosts(a)); assertEquals(cast.size, people(a).size); assertTrue(long in texts(a))
+        // What is stored needs no shapes, and without an answer they do not stay.
+        assertEquals(0, ghosts(open(DetailActivity::class.java, one("Gwiezdna noc").id)))
+        works = false; assertEquals(0, ghosts(open(DetailActivity::class.java, one("Gwiezdna przystan").id)))
+    }
+
+    @Test fun shapesWhileSearching() {
+        shut()
+        val a = open(MainActivity::class.java)
+        val field = views(a.window.decorView).filterIsInstance<EditText>().first { it.isShown }
+        field.setText("qwxz"); settle(80); shot(a, "shimmer-szukanie")
+        assertEquals("results and the preview", 2, ghosts(a)); assertTrue("${texts(a)}", texts(a).none { "Nic nie pasuje" in it || it == "Obsada" })
+        answer(); assertEquals(0, ghosts(a)); assertTrue("${texts(a)}", "Nic nie pasuje do „qwxz”." in texts(a))
+        // The playlist answers by itself; the internet still looks for more and for the description.
+        shut(); field.setText("gwiezd"); settle(80); shot(a, "shimmer-podglad")
+        assertEquals("the strip, the description and the cast", 3, ghosts(a)); assertTrue("${texts(a)}", "Obsada" !in texts(a))
+        answer(); assertEquals(0, ghosts(a)); assertEquals(cast.size, people(a).size)
+        // A text too short for the internet ends with our own database.
+        works = false; field.setText("qx"); settle(80); assertEquals(0, ghosts(a)); assertTrue("${texts(a)}", texts(a).any { "Nic nie pasuje" in it })
     }
 }

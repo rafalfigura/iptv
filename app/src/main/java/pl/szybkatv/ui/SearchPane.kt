@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import pl.szybkatv.core.Airing
 import pl.szybkatv.core.Airings
@@ -42,7 +43,8 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private var shown: Item? = null
 
     private val side = context.dp(270)
-    val list = HitGrid(activity, resources.displayMetrics.widthPixels - context.dp(26 + 30 + 12) - side, { Play.click(activity, it, liveIds()) },
+    private val room = resources.displayMetrics.widthPixels - context.dp(26 + 30 + 12) - side
+    val list = HitGrid(activity, room, { Play.click(activity, it, liveIds()) },
         { i -> Play.menu(activity, i, liveIds(), changed = ::updated) }, { Play.airing(activity, it) }, { Play.airing(activity, it, ask = true) }) { previewSoon(it) }
     private val empty = context.label("", 15f, DIM, lines = 3)
     private val cover = Cover(app, context, context.dp(84), context.dp(122))
@@ -51,8 +53,15 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private val plot = context.label(size = 12f, color = 0xFFD3DAE5.toInt(), lines = 7)
     private val buttons = Flow(context)
     private val cast = PeopleRow(context, app, small = true) { setText(it) }
-    private val castTitle = context.label("Obsada", 12f, DIM)
+    private val castTitle = context.label("Obsada", 12f, DIM).apply { visible(false) }
     private val panel: View
+
+    // What stands in for things still loading: all results, more results, the whole preview, and the description with the cast.
+    private val listGhost = Shimmer.results(context, room)
+    private val moreGhost = Shimmer.strip(context)
+    private val panelGhost = context.column(Shimmer.preview(context, app.tmdb.enabled)).apply { background = context.box(PANEL); setPadding(context.dp(14), context.dp(14), context.dp(10), context.dp(10)) }
+    private val plotGhost = Shimmer.text(context, 4, plot.lineHeight)
+    private val castGhost = Shimmer.people(context, small = true, photos = app.tmdb.enabled)
 
     init {
         setPadding(context.dp(26), context.dp(6), context.dp(30), 0)
@@ -66,16 +75,53 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
             })
             addView(buttons, params(MATCH, WRAP, top = context.dp(8)))
             addView(plot, params(MATCH, WRAP, top = context.dp(8)))
+            addView(plotGhost, params(MATCH, WRAP, top = context.dp(8)))
             addView(castTitle, params(MATCH, WRAP, top = context.dp(8)))
             addView(cast, params(MATCH, WRAP))
+            addView(castGhost, params(MATCH, WRAP))
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitPlot() }
         }
         addView(context.column().apply {
             addView(empty, params(MATCH, WRAP, left = context.dp(8), top = context.dp(10)))
-            addView(list, params(MATCH, 0, 1f))
+            addView(FrameLayout(context).apply {
+                addView(list, FrameLayout.LayoutParams(MATCH, MATCH))
+                addView(listGhost, FrameLayout.LayoutParams(MATCH, MATCH))
+                addView(moreGhost, FrameLayout.LayoutParams(MATCH, WRAP))
+            }, params(MATCH, 0, 1f))
         }, params(0, MATCH, 1f, right = context.dp(12)))
         addView(panel, params(side, MATCH, bottom = context.dp(14)))
+        addView(panelGhost, params(side, MATCH, bottom = context.dp(14)))
+        waiting(false)
+        look()
     }
+
+    /** Parts of the current search that have not answered yet. Main thread only. */
+    private var jobs = 0
+
+    /** Results that are there stay; only empty places get shapes. */
+    private fun look() {
+        val none = hits.isEmpty() && aired().isEmpty()
+        // The next results get their own preview and not the one of an earlier search.
+        if (none) { shown = null; shownAir = null }
+        val previewed = shown != null || shownAir != null
+        listGhost.visible(none && jobs > 0)
+        moreGhost.visible(!none && jobs > 0)
+        panel.visible(!none && previewed)
+        panelGhost.visible(if (none) jobs > 0 else !previewed)
+    }
+
+    /** One part of search [n] has ended. Results it has just passed on go through the search thread and the main thread twice, so this waits for them. */
+    private fun done(n: Int) = app.search { app.ui { app.search { app.ui {
+        if (n != request) return@ui
+        if (--jobs == 0 && hits.isEmpty() && aired().isEmpty()) {
+            empty.text = if (person == null) "Nic nie pasuje do „${last?.first.orEmpty()}”." else "Na Twoich listach nie ma filmów ani seriali z tą osobą."
+            empty.visible(true)
+        }
+        look()
+    } } } }
+
+    /** Whether the preview still waits for the description and the cast. */
+    private fun waiting(on: Boolean) { plot.visible(!on); plotGhost.visible(on); castGhost.visible(on) }
 
     var above: () -> View? = { null }
 
@@ -84,7 +130,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     /** The list and the panel side by side: right always goes to the panel buttons, left back to the list. */
     override fun focusSearch(focused: View, direction: Int): View? {
         if (list.hasFocus()) return when (direction) {
-            View.FOCUS_RIGHT -> buttons.getChildAt(0) ?: focused
+            View.FOCUS_RIGHT -> buttons.getChildAt(0)?.takeIf { panel.visibility == VISIBLE } ?: focused
             View.FOCUS_UP -> above()
             else -> focused
         }
@@ -114,15 +160,20 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         last = text to q
         type = if (who == null) q.kind else Query.ANY
         handler.removeCallbacksAndMessages(null)
+        // The parts: our own database and, for a longer text, TMDB with titles, TMDB with the person, and Wikidata.
+        val wide = text.trim().length >= 3
+        jobs = 1 + if (wide) sources() else 0
+        empty.visible(false)
+        look()
         handler.postDelayed({
-            app.search {
+            app.search { try {
                 if (n != request) return@search
                 val t = SystemClock.elapsedRealtime()
                 app.finder.prepare(app.dataVersion)
                 val built = SystemClock.elapsedRealtime() - t
                 val found = if (who == null) app.finder.find(text, q) else qs.flatMap { app.finder.more(text, it, who) }
                 Log.i("SzybkaTV", "Szukanie: ${found.size} wyników w ${SystemClock.elapsedRealtime() - t - built} ms, słownik $built ms")
-                publish(n, found, fresh = true) { empty.text = if (who == null) "Nic nie pasuje do „$text”." else "Szukam filmów i seriali z tą osobą…"; empty.visible(found.isEmpty()) }
+                publish(n, found, fresh = true) { if (who != null) empty.text = "Szukam filmów i seriali z tą osobą…"; empty.visible(who != null && found.isEmpty()) }
                 if (who != null) return@search
                 val t2 = SystemClock.elapsedRealtime()
                 val more = app.finder.more(text, q)
@@ -133,9 +184,9 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
                 val aired = app.guide.search(text, q)
                 Log.i("SzybkaTV", "Program TV w szukaniu: ${aired.size} w ${SystemClock.elapsedRealtime() - t3} ms")
                 if (aired.isNotEmpty()) app.ui { if (n == request) showAirs(aired.map { a -> told?.takeIf { it.first == n }?.let { Airings.recognise(a, it.second) } ?: a }) }
-            }
+            } finally { done(n) } }
         }, wait)
-        if (text.trim().length >= 3) handler.postDelayed({ if (n == request) outside(n, text.trim(), qs, who) }, wait + if (who != null) 0 else 600)
+        if (wide) handler.postDelayed({ if (n == request) outside(n, text.trim(), qs, who) }, wait + if (who != null) 0 else 600)
     }
 
     /** A person chosen with a button; counts as long as their name is in the field. */
@@ -144,9 +195,10 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     /** The selection should move from the search field to the person's first title as soon as it appears. */
     private var grab = false
 
-    private fun outside(n: Int, text: String, q: List<Query>, who: Person?) = app.net {
-        val left = java.util.concurrent.atomic.AtomicInteger(if (app.settings.wikidata) 2 else 1)
-        fun done() { if (who != null && left.decrementAndGet() == 0) app.search { app.ui { if (n == request && hits.isEmpty()) empty.text = "Na Twoich listach nie ma filmów ani seriali z tą osobą." } } }
+    /** How many times [outside] calls [done]. */
+    private fun sources() = if (app.settings.wikidata) 3 else 2
+
+    private fun outside(n: Int, text: String, q: List<Query>, who: Person?) = app.net { try {
         fun <T> quiet(empty: T, f: () -> T): T = try { f() } catch (e: Vpn.Blocked) { empty }
         val (titles, people) = if (who != null) Pair(emptyList(), listOf(who)) else quiet(Pair(emptyList(), emptyList())) { app.tmdb.search(text) }
         val first = people.firstOrNull()
@@ -154,7 +206,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         val tmdb = java.util.concurrent.FutureTask { if (first == null || first.id == 0) null else quiet<Cast?>(null) { app.tmdb.person(first.id) } }
         app.net {
             tmdb.run()
-            try { tmdb.get()?.let { found(n, it.titles, q) { _ -> "w obsadzie: ${it.name}" } } } finally { done() }
+            try { tmdb.get()?.let { found(n, it.titles, q) { _ -> "w obsadzie: ${it.name}" } } } finally { done(n) }
         }
         if (app.settings.wikidata) app.net { try {
             val name = first?.name ?: text
@@ -164,12 +216,12 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
             val sure = if (t != null) People.same(t.who, w.who) else if (first != null && first.id > 0) w.tmdb == first.id else People.fold(w.name) == People.fold(name)
             Log.i("SzybkaTV", "Filmografia: TMDB ${t?.titles?.size ?: 0}, Wikidata ${w.titles.size}, ta sama osoba: $sure")
             if (sure) found(n, w.titles, q) { _ -> "w obsadzie: ${t?.name ?: w.name}" }
-        } finally { done() } }
+        } finally { done(n) } }
         val more = if (app.settings.wikidata && who == null) quiet(emptyList()) { app.wikidata.titles(text) } else emptyList()
         found(n, titles + more, q) { "pasuje tytuł: ${it.names.first()}" }
         val works = (titles + more).filter { it.kind >= 0 }.map { Airings.Work(it.names, it.year, it.kind) }
         if (works.isNotEmpty()) app.ui { if (n == request) { told = n to works; showAirs(airs.map { Airings.recognise(it, works) }) } }
-    }
+    } finally { done(n) } }
 
     /** Which of these titles are on the playlists. */
     private fun found(n: Int, titles: List<Title>, q: List<Query>, why: (Title) -> String) {
@@ -203,7 +255,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         airs = new
         if (aired().isEmpty()) return
         fill(keep)
-        empty.visible(false); panel.visible(true)
+        empty.visible(false); look()
         previewSoon(list.current)
     }
 
@@ -218,7 +270,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
             items = rows.associateBy { it.id }
             now = programmes
             fill(keep)
-            panel.visible(hits.isNotEmpty() || aired().isNotEmpty())
+            look()
             if (grab && hits.isNotEmpty()) { grab = false; if (activity.currentFocus is android.widget.EditText) list.requestFocus() }
             then()
             previewSoon(list.current)
@@ -238,8 +290,9 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
     private fun previewSoon(id: Long) {
         handler.removeCallbacksAndMessages(PREVIEW)
         handler.postAtTime({
-            items[id]?.let { if (it !== shown) preview(it, null) }
+            items[id]?.let { if (it !== shown) preview(it, info.takeIf { _ -> shown?.id == id }) }
             airs.firstOrNull { it.id == id }?.let { if (it !== shownAir) preview(it) }
+            look()
         }, PREVIEW, SystemClock.uptimeMillis() + 250)
     }
 
@@ -265,6 +318,7 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         title.text = a.title
         meta.text = listOf(Play.kindOf(a), if (a.year > 0) "${a.year}" else "", s.channel, Airings.time(s, now)).filter { it.isNotEmpty() }.joinToString("  ·  ")
         castTitle.visible(false); cast.show(emptyList())
+        handler.removeCallbacksAndMessages(GHOST); waiting(false)
         refill {
             add(if (s.on(now)) "Oglądaj" else Play.TUNE) { Play.channel(activity, s) }
             add(Play.GUIDE) { GuideActivity.open(activity, s.item, s.start) }
@@ -290,6 +344,8 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
         cover.bind(i)
         title.text = i.name
         fill(i, given)
+        // Stored descriptions come at once, and shapes flashing for a moment would only disturb.
+        if (given == null && i.kind != Kind.LIVE) handler.postAtTime({ if (shown === i) waiting(true) }, GHOST, SystemClock.uptimeMillis() + 120)
         // The same things under the same names as in the menu of a held OK.
         refill {
             add(Play.startName(i)) { Play.click(activity, i, liveIds()) }
@@ -303,12 +359,14 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
             app.ui { if (shown === i) plot.text = day.joinToString("\n") { "${hour(it.start)}  ${it.title}" }.ifEmpty { "Brak programu" } }
         } else if (given == null) app.net {
             if (shown !== i) return@net
-            val info = app.infos.load(i)
-            app.ui { if (shown === i && info != null) { this.info = info; fill(i, info) } }
+            var got: Info? = null
+            try { got = app.infos.load(i) } finally { app.ui { if (shown === i) { info = got; fill(i, got) } } }
         }
     }
 
     private fun fill(i: Item, info: Info?) {
+        handler.removeCallbacksAndMessages(GHOST)
+        waiting(false)
         meta.text = listOf(KIND_LABEL[i.kind], app.tag(i), Tile.meta(i), i.region, info?.line.orEmpty(), why(i.id)).filter { it.isNotEmpty() }.joinToString("  ·  ")
         plot.text = info?.plot.orEmpty()
         val people = info?.people.orEmpty()
@@ -327,5 +385,5 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
 
     private fun dp(v: Int) = context.dp(v)
 
-    private companion object { val PREVIEW = Any() }
+    private companion object { val PREVIEW = Any(); val GHOST = Any() }
 }

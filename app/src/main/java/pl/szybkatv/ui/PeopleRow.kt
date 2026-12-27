@@ -113,9 +113,9 @@ class PersonTile(app: App, context: Context, person: Person, private val over: B
     }
 
     companion object {
-        private const val WIDTH = 76
-        private const val HEIGHT = 100
-        private const val GAP = 4
+        const val WIDTH = 76
+        const val HEIGHT = 100
+        const val GAP = 4
         private const val NAME = 11.5f
         private const val ROLE = 11f
 
