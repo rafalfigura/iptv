@@ -190,6 +190,7 @@ class PlayerActivity : Activity() {
         player = null
         request++
         ui.closeAsk(); ui.closeCard(); ui.channels.close()
+        net?.close(); net = null
         seeker.reset(); ui.seekingDone()
         app.setPlaying(this, false)
     }
@@ -589,6 +590,10 @@ class PlayerActivity : Activity() {
         p.trackSelectionParameters = b.build()
     }
 
+    private var net: NetPanel? = null
+    /** The chart lies over the film, which goes on underneath. */
+    private fun network() { net?.close(); net = NetPanel(this).show() }
+
     private fun trackPanel(kind: String) {
         val all = options(if (kind == "a") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT)
         fun pick(code: String) { app.settings.setTrack(kind, trackKey, code); wanted = ""; chooseTracks(); ui.closePanel(); touch() }
@@ -612,7 +617,7 @@ class PlayerActivity : Activity() {
         val audio = options(C.TRACK_TYPE_AUDIO); val text = options(C.TRACK_TYPE_TEXT)
         val a = audio.indexOfFirst { it.on }; val t = text.indexOfFirst { it.on }
         val sound = if (a >= 0) Tracks.name(audio[a].track) else "brak"
-        val right = listOf<Pair<String, () -> Unit>>("Dźwięk: $sound" to { trackPanel("a") }, "Napisy: ${if (t >= 0) Tracks.name(text[t].track) else "wyłączone"}" to { trackPanel("t") }) +
+        val right = listOf<Pair<String, () -> Unit>>("Sieć" to ::network, "Dźwięk: $sound" to { trackPanel("a") }, "Napisy: ${if (t >= 0) Tracks.name(text[t].track) else "wyłączone"}" to { trackPanel("t") }) +
             (versions.firstOrNull { it.id == playingId }?.let { listOf<Pair<String, () -> Unit>>("${if (PlayQueue.isLive) "Źródło" else "Wersja"}: ${versionName(it)}" to ::versionPanel) } ?: emptyList())
         val height = p.videoSize.height
         val quality = when { height <= 0 -> ""; height >= 1600 -> "4K"; height >= 1000 -> "FHD"; height >= 700 -> "HD"; else -> "SD" }
@@ -864,8 +869,9 @@ class PlayerActivity : Activity() {
     }
 
     private fun menu() {
-        AlertDialog.Builder(this).setItems(arrayOf("Dopasowanie obrazu", "Połącz ponownie")) { _, i ->
+        AlertDialog.Builder(this).setItems(arrayOf("Dopasowanie obrazu", "Połącz ponownie", "Sieć: ostatnie 30 minut")) { _, i ->
             if (i == 1) { retries = 0; reopen(0) }
+            else if (i == 2) network()
             else view.resizeMode = when (view.resizeMode) {
                 AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL

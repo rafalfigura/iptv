@@ -14,6 +14,7 @@ import pl.szybkatv.App
 import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Judge
 import pl.szybkatv.core.Pulse
+import pl.szybkatv.core.Traffic
 import pl.szybkatv.core.Verdict
 import java.io.IOException
 
@@ -48,6 +49,9 @@ class Monitor(private val app: App) {
         }
     }
 
+    /** A break for the chart. */
+    class Mark(val at: Long, val ms: Long, val blame: Blame)
+
     private class Session(val at: Long, val from: Long, val title: String, val account: String, val live: Boolean) {
         var start = -1L; var bytes = 0L; var loading = 0L; var stood = 0L; var length = 0L
         val breaks = ArrayList<Break>()
@@ -55,6 +59,14 @@ class Monitor(private val app: App) {
 
     private val meter = app.meter
     init { meter.failed = { e -> app.ui { hidden(e) } } }
+
+    /** Breaks of the last half an hour, also from other films. */
+    private val recent = ArrayList<Break>()
+    fun marks(): List<Mark> {
+        val from = System.currentTimeMillis() - Traffic.SPAN
+        recent.removeAll { it !== open && it.at + it.ms < from }
+        return recent.map { Mark(it.at, it.ms, it.verdict().blame) }
+    }
 
     private var session: Session? = null
     private var open: Break? = null
@@ -103,12 +115,12 @@ class Monitor(private val app: App) {
         if (x.certain == null && (x.asked == 0L || t - x.asked >= AGAIN)) { x.asked = t; ask(s, x) }
     }
 
-    private fun start(s: Session, ago: Long) = Break(now() - ago, System.currentTimeMillis() - ago, s.start >= 0).also { open = it; s.breaks += it }
+    private fun start(s: Session, ago: Long) = Break(now() - ago, System.currentTimeMillis() - ago, s.start >= 0).also { open = it; s.breaks += it; recent += it; if (recent.size > 500) recent.removeAt(0) }
 
     private fun close(s: Session, b: Break) {
         open = null
         // A blink that nobody noticed.
-        if (b.ms < 1_000 && b.errors.isEmpty()) { s.breaks -= b; return }
+        if (b.ms < 1_000 && b.errors.isEmpty()) { s.breaks -= b; recent -= b; return }
         save(s)
     }
 
@@ -144,7 +156,7 @@ class Monitor(private val app: App) {
     fun end() {
         val s = session ?: return
         val b = open
-        if (b != null && b.ms < 1_000 && b.errors.isEmpty() && b.certain == null) s.breaks -= b
+        if (b != null && b.ms < 1_000 && b.errors.isEmpty() && b.certain == null) { s.breaks -= b; recent -= b }
         open = null
         session = null
         s.length = now() - s.from
@@ -193,7 +205,7 @@ class Monitor(private val app: App) {
         }
     }
 
-    fun clear() = app.errors.on { base.writableDatabase.execSQL("DELETE FROM play") }
+    fun clear(): Unit = app.errors.on { base.writableDatabase.execSQL("DELETE FROM play") }
 
     companion object {
         /** No data for this long, although the player asks for it, is a break. */

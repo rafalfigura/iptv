@@ -193,6 +193,9 @@ class Errors(private val app: App) {
         line.execute { try { block(scrub()) } catch (e: Exception) { Log.w(TAG, "Historia błędów: ${e.javaClass.simpleName}") } }
     } catch (e: java.util.concurrent.RejectedExecutionException) { }
 
+    /** Takes secrets out of a text that is about to be shown; [done] comes on the main thread. */
+    fun clean(text: String, done: (String) -> Unit) = later { s -> val t = Causes.plain(text.lines().joinToString("\n") { s.text(it) }); app.ui { done(t) } }
+
     internal fun <T> on(block: () -> T): T { val f = FutureTask(block); line.execute(f); return f.get(8, TimeUnit.SECONDS) }
 
     companion object {

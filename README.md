@@ -45,6 +45,8 @@ passwords, keys and IP numbers are removed before anything is stored.
 
 "Analiza odtwarzania" under "Odtwarzanie i napisy" lists what was played, every break in it and whose fault it was.
 When the stream goes silent, the app asks servers other than the account's (Surfshark and TMDB) whether the internet works.
+"Sieć" in the player and the same screen in settings draw the last 30 minutes: response times, download speed and breaks,
+with every request and response below. This stays in memory only.
 "Sprawdź teraz" checks the home network, Surfshark, the internet and the account server one after another.
 
 ## Updates

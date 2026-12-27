@@ -19,6 +19,8 @@ class AnalysisActivity : Activity() {
     private lateinit var summary: TextView
     private lateinit var list: StableList
     private var checking = false
+    private lateinit var chart: NetChart
+    private var net: NetPanel? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -28,6 +30,7 @@ class AnalysisActivity : Activity() {
                 .setPositiveButton("Wyczyść") { _, _ -> app.read { app.monitor.clear(); app.ui { check.requestFocus(); load() } } }.setNegativeButton("Anuluj", null).show()
         }
         summary = label("", 15f, lines = 3)
+        chart = NetChart(this)
         list = StableList(this).apply {
             adapter = Adapter
             setOnItemClickListener { _, _, pos, _ -> all[pos].let { Dialogs.long(this@AnalysisActivity, it.title, Monitor.whole(it)) } }
@@ -38,11 +41,13 @@ class AnalysisActivity : Activity() {
             addView(row().apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 addView(label("Analiza odtwarzania", 18f, bold = true), params(0, WRAP, 1f))
+                addView(button("Zapytania") { net = NetPanel(this@AnalysisActivity).show() }, params(WRAP, WRAP, right = dp(6)))
                 addView(check, params(WRAP, WRAP, right = dp(6)))
                 addView(clear)
             })
             addView(summary, params(MATCH, WRAP, top = dp(8), left = dp(4)))
-            addView(label("Gdy serwer milczy, aplikacja od razu sprawdza, czy działa internet. OK pokazuje każdą przerwę.", 13f, DIM, lines = 2), params(MATCH, WRAP, top = dp(4), bottom = dp(6), left = dp(4)))
+            addView(chart, params(MATCH, dp(220), top = dp(8), bottom = dp(8)))
+            addView(label("Ostatnio odtwarzane. OK pokazuje każdą przerwę i jej winnego.", 13f, DIM, lines = 2), params(MATCH, WRAP, bottom = dp(4), left = dp(4)))
             addView(list, params(MATCH, 0, 1f))
         })
         check.requestFocus()
@@ -60,6 +65,11 @@ class AnalysisActivity : Activity() {
             if (first && found.isNotEmpty()) list.post { list.requestFocus() }
         }
     }
+
+    private val again = object : Runnable { override fun run() { chart.show(app.meter.traffic.shot(), app.monitor.marks()); chart.postDelayed(this, 5_000) } }
+    override fun onStart() { super.onStart(); again.run() }
+    override fun onStop() { chart.removeCallbacks(again); super.onStop() }
+    override fun onDestroy() { net?.close(); super.onDestroy() }
 
     private fun checkNow() {
         if (checking) return

@@ -141,4 +141,35 @@ class MonitorTest {
         assertTrue("przewija się", scroll.scrollY > before)
         assertTrue(Options(app).section(Options.SECTIONS.indexOf("Odtwarzanie i napisy")).any { it.id == "analysis" })
     }
+
+    @Test fun traffic() {
+        var now = 100_000_000_000L; val t = Traffic { now }
+        assertTrue(t.shot().empty)
+        val r = t.open("film (mkv)", "GET"); r.code = 200; r.wait = 130; t.got(r, 12_500_000); now += 10_000; t.got(r, 25_000_000); now += 10_000
+        val s = t.shot(); assertEquals(Traffic.COUNT, s.speed.size); assertEquals(listOf(10.0, 20.0), s.speed.takeLast(2)); assertEquals(130L, s.typical); assertEquals(37_500_000L, s.requests.single().bytes)
+        now += Traffic.SPAN + 20_000; assertEquals("trwające zostaje", 1, t.shot().requests.size); assertTrue(t.shot().speed.all { it == 0.0 })
+        t.close(r); now += Traffic.SPAN + 1; assertTrue(t.shot().empty)
+        assertEquals(listOf(200.0, 500.0, 1000.0, 20.0), listOf(Traffic.top(90.0, 200.0), Traffic.top(210.0, 200.0), Traffic.top(501.0, 200.0), Traffic.top(12.0, 5.0)))
+        assertEquals(listOf("film (mkv)", "strumień", "spis fragmentów (m3u8)"), listOf("/movie/login/haslo/7.mkv", "/live/login/haslo.x/9", "/a/b.m3u8").map(Traffic::kind))
+    }
+
+    @Test fun requestsAndResponses() {
+        val body = ByteArray(40_000)
+        val s = server { c -> c.getOutputStream().run { write("HTTP/1.1 200 OK\r\nContent-Type: video/x-matroska\r\nX-Secret: abc\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(body); flush() }; c.close() }
+        val line = Line(app.meter) { OkHttpClient() }
+        assertEquals(body.size, line.open(null, 1).newCall(Request.Builder().url("http://127.0.0.1:${s.localPort}/movie/login/haslo/7.mkv").header("Range", "bytes=0-").build()).execute().use { it.body!!.bytes().size })
+        val one = app.meter.traffic.shot().requests.last()
+        assertEquals(200, one.code); assertEquals(40_000L, one.bytes); assertTrue(one.wait >= 0 && one.end > 0 && !one.bad)
+        for (t in listOf("Range: bytes=0-", "film (mkv)")) assertTrue(one.asked, t in one.asked); assertTrue(one.answer, "Content-Type: video/x-matroska" in one.answer)
+        for (t in listOf("login", "haslo", "127.0.0.1", "Secret")) assertFalse(t, t in one.asked + one.answer + one.steps)
+        s.close()
+        val dead = server { it.close() }; try { read(dead, line.open(null, 1)); fail() } catch (e: IOException) { }
+        val bad = app.meter.traffic.shot().requests.last(); assertTrue(bad.bad); assertEquals("brak odpowiedzi", NetPanel.response(bad)); assertTrue("ani jednego bajtu" in bad.why); dead.close()
+
+        val a = Robolectric.buildActivity(AnalysisActivity::class.java).setup().get(); settle()
+        views(a.window.decorView).filterIsInstance<android.widget.Button>().first { it.text == "Zapytania" }.performClick(); settle()
+        val d = ShadowDialog.getLatestDialog().window!!.decorView; assertTrue(texts(d), "brak odpowiedzi" in texts(d) && "kod 200 po" in texts(d) && "nieudane: 1" in texts(d))
+        views(d).filterIsInstance<StableList>().single().let { it.performItemClick(it.getChildAt(1), 1, 1) }; settle()
+        val x = texts(ShadowDialog.getLatestDialog().window!!.decorView); assertTrue(x, "Zapytanie" in x && "Content-Type: video/x-matroska" in x && "40 kB" in x)
+    }
 }

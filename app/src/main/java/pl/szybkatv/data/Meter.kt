@@ -10,6 +10,7 @@ import okhttp3.ResponseBody
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
+import pl.szybkatv.core.Traffic
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.InetAddress
@@ -62,14 +63,28 @@ class Meter {
     /** Learns about every failed connection, also one that is repeated without the viewer noticing. */
     @Volatile var failed: ((IOException) -> Unit)? = null
 
+    /** Requests and responses of the last half an hour. */
+    val traffic = Traffic()
+
     /** [closed]: the app has closed this stream itself, so its errors are not failures. */
     fun interceptor(closed: () -> Boolean) = Interceptor { chain ->
         val call = chain.call()
-        val r = watch(call, closed) { chain.proceed(chain.request()) }
-        if (r.code >= 400 && !call.isCanceled()) failed?.invoke(HttpError(r.code, 0))
-        val body = r.body ?: return@Interceptor r
+        val q = chain.request()
+        val one = traffic.open(Traffic.kind(q.url.encodedPath), "${q.method} ${Traffic.kind(q.url.encodedPath)}, ${q.url.scheme}" + (listOf("Range", "Accept-Encoding").mapNotNull { n -> q.header(n)?.let { "\n$n: $it" } }).joinToString(""))
+        val from = System.nanoTime()
+        val r = watch(call, closed, one) { chain.proceed(q) }
+        one.code = r.code; one.wait = (System.nanoTime() - from) / 1_000_000; one.steps = steps.text()
+        one.answer = "${r.protocol} ${r.code} ${r.message}".trim() + (if (r.priorResponse == null) "" else "\nserwer przekierował zapytanie") + HEADERS.mapNotNull { n -> r.header(n)?.let { "\n$n: ${it.take(200)}" } }.joinToString("")
+        if (r.code >= 400 && !call.isCanceled()) HttpError(r.code, 0).let { one.why = Causes.certain(it)?.why.orEmpty(); failed?.invoke(it) }
+        val body = r.body
+        if (body == null) { traffic.close(one); return@Interceptor r }
         val source = object : ForwardingSource(body.source()) {
-            override fun read(sink: Buffer, byteCount: Long) = watch(call, closed) { super.read(sink, byteCount) }.also { if (it > 0) bytes.addAndGet(it) }
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                val n = watch(call, closed, one) { super.read(sink, byteCount) }
+                if (n > 0) { bytes.addAndGet(n); traffic.got(one, n) } else if (n < 0) traffic.close(one)
+                return n
+            }
+            override fun close() { traffic.close(one); super.close() }
         }.buffer()
         r.newBuilder().body(object : ResponseBody() {
             override fun contentType() = body.contentType()
@@ -78,15 +93,25 @@ class Meter {
         }).build()
     }
 
-    private inline fun <T> watch(call: Call, closed: () -> Boolean, block: () -> T): T {
+    private inline fun <T> watch(call: Call, closed: () -> Boolean, one: Traffic.Request, block: () -> T): T {
         pending.incrementAndGet()
         try { return block() } catch (e: IOException) {
             // Seeking and closing interrupt a load on purpose; only a timeout is a failure of this kind.
             val meant = closed() || call.isCanceled() || e is InterruptedIOException && e !is SocketTimeoutException || e is Vpn.Blocked ||
                 // Only our own side can say this; the other end causes "reset" or "end of stream".
                 e is SocketException && e.message.orEmpty().let { it.equals("Socket closed", true) || it.equals("Socket is closed", true) }
-            if (!meant) failed?.invoke(e)
+            if (meant) one.stopped = true else {
+                one.error = Errors.chain(e); one.why = Causes.certain(e)?.why.orEmpty()
+                if (one.wait < 0) one.steps = steps.text()
+                failed?.invoke(e)
+            }
+            traffic.close(one)
             throw e
         } finally { pending.decrementAndGet() }
+    }
+
+    private companion object {
+        /** Those that say something about the stream; others could contain anything. */
+        val HEADERS = listOf("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Transfer-Encoding", "Connection", "Retry-After", "Server")
     }
 }
