@@ -99,9 +99,10 @@ class CastTest {
     private fun people(a: Activity) = views(a.window.decorView).filterIsInstance<PersonTile>().filter { it.isShown }
     private fun picture(t: PersonTile) = PersonTile::class.java.getDeclaredField("picture").apply { isAccessible = true }.get(t) as Bitmap?
     private fun shot(a: Activity, name: String) {
-        val dir = System.getenv("SHOTS") ?: return; val v = a.window.decorView
+        val v = a.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
-        File(dir).mkdirs(); File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val o = ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.PNG, 100, o)
+        java.util.Base64.getEncoder().encodeToString(o.toByteArray()).chunked(4000).forEach { println("SHOT $name $it") }
     }
 
     @Test fun storedPeople() {
@@ -181,6 +182,7 @@ class CastTest {
         shut()
         val a = open(DetailActivity::class.java, one("Gwiezdna noc").id); shot(a, "shimmer-film")
         assertEquals("description and cast", 2, ghosts(a)); assertTrue(people(a).isEmpty())
+        one("Gwiezdna przystan").let { shot(open(DetailActivity::class.java, it.id), "shimmer-serial") }
         answer(); assertEquals(0, ghosts(a)); assertEquals(cast.size, people(a).size); assertTrue(long in texts(a))
         // What is stored needs no shapes, and without an answer they do not stay.
         assertEquals(0, ghosts(open(DetailActivity::class.java, one("Gwiezdna noc").id)))

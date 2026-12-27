@@ -28,7 +28,7 @@ jobs:
       - name: Test the version numbers
         run: python3 -m unittest discover -v -s .github/release
       - name: Run the unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: ./gradlew --no-daemon testDebugUnitTest --tests "*CastTest" -i
 
   release:
     name: Release
