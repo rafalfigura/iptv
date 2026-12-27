@@ -150,7 +150,7 @@ class MonitorTest {
         now += Traffic.SPAN + 20_000; assertEquals("trwające zostaje", 1, t.shot().requests.size); assertTrue(t.shot().speed.all { it == 0.0 })
         t.close(r); now += Traffic.SPAN + 1; assertTrue(t.shot().empty)
         assertEquals(listOf(200.0, 500.0, 1000.0, 20.0), listOf(Traffic.top(90.0, 200.0), Traffic.top(210.0, 200.0), Traffic.top(501.0, 200.0), Traffic.top(12.0, 5.0)))
-        assertEquals(listOf("film (mkv)", "strumień", "spis fragmentów (m3u8)"), listOf("/movie/login/haslo/7.mkv", "/live/login/haslo.x/9", "/a/b.m3u8").map(Traffic::kind))
+        assertEquals(listOf("film (mkv)", "strumień", "spis fragmentów"), listOf("/movie/login/haslo/7.mkv", "/live/login/haslo.x/9", "/a/b.m3u8").map(Traffic::kind))
     }
 
     @Test fun requestsAndResponses() {
