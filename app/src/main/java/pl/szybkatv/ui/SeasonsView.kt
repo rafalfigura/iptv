@@ -17,7 +17,7 @@ import pl.szybkatv.data.Item
 @SuppressLint("ViewConstructor")
 class SeasonsView(activity: Activity, private val play: (Episode) -> Unit, private val hold: (Episode) -> Unit) : RecyclerView(activity) {
     private val app = activity.app
-    private val width = (resources.displayMetrics.widthPixels - context.dp(52)) / LOOK.columns
+    private val width = tile(context)
     private val tilePool = RecycledViewPool().apply { setMaxRecycledViews(0, 24) }
 
     private class Season(val number: Int, val episodes: List<Episode>) { var last = -1; val count = count(episodes) }
@@ -139,6 +139,8 @@ class SeasonsView(activity: Activity, private val play: (Episode) -> Unit, priva
 
     companion object {
         private val LOOK = Look.RECENT
+        /** The width of one episode. */
+        fun tile(context: android.content.Context) = (context.resources.displayMetrics.widthPixels - context.dp(52)) / LOOK.columns
         fun name(season: Int) = if (season == 0) "Odcinki specjalne" else "Sezon $season"
 
         fun note(e: Episode) = when {

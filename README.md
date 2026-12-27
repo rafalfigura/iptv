@@ -8,9 +8,12 @@ A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and S
 - Search also looks through the TV guide, up to a week ahead: a broadcast shows its channel, day and hour and has its own icon.
 - While a channel is playing, right on the remote opens the list of channels with what is on now.
 - Left and right seek in a film: quick presses add up to one jump, and a held key glides and shows single frames of the passed places.
+- Films and episodes are downloaded up to 15 minutes ahead to the disk, over the same single connection, so a short break in the
+  network does not stop them. With less than about 1.1 GB free, and for HLS and live TV, playback goes straight from the server.
 - A held OK on an episode shows its description, date and length, when the account or TMDB has them.
 - A future broadcast in the guide can have a reminder: a card two minutes before, also over other apps once the viewer allows it in Android.
 - Films and series opened before show at once from stored data; the server only corrects them.
+- While something is loading, search and details show moving grey shapes in its place, and a thin line above results means that more may come.
 - Details and search show photos of the cast from TMDB; OK on a person lists everything with them on the playlists.
 - All traffic goes through Surfshark only (`data/Vpn.kt`). Without the tunnel every connection is refused.
   One question to the Surfshark server, also through the tunnel, confirms the connection and tells its country for the top bar.

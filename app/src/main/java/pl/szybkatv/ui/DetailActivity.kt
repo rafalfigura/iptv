@@ -3,6 +3,7 @@ package pl.szybkatv.ui
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -24,6 +25,9 @@ class DetailActivity : Activity() {
     private lateinit var cast: PeopleRow
     private lateinit var seasons: SeasonsView
     private lateinit var head: LinearLayout
+    private lateinit var plotGhost: FrameLayout
+    private lateinit var castGhost: Shimmer
+    private lateinit var seasonsGhost: Shimmer
 
     private var item: Item? = null
     private var details: Details? = null
@@ -39,13 +43,16 @@ class DetailActivity : Activity() {
         meta = label(size = 15f, color = DIM, lines = 3)
         plot = label(size = 15f, color = 0xFFD3DAE5.toInt(), lines = 7)
         plot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> plot.post(::showMore) }
-        message = label("Wczytuję…", 16f, DIM, lines = 3)
+        message = label("", 16f, DIM, lines = 3).apply { visible(false) }
         buttons = row()
         cast = PeopleRow(this, app, small = false) { p ->
             startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra("person", p.name).putExtra("personId", p.id))
         }
         seasons = SeasonsView(this, ::playEpisode, ::episodeMenu).apply { above = { cast.enter() ?: firstButton() }; visible(false) }
+        plotGhost = FrameLayout(this).apply { addView(Shimmer.text(context, 5, plot.lineHeight)); visible(false) }
+        castGhost = Shimmer.people(this, small = false, photos = app.tmdb.enabled).apply { visible(false) }
+        seasonsGhost = Shimmer.seasons(this, SeasonsView.tile(this)).apply { visible(false) }
         head = row().apply {
             gravity = android.view.Gravity.TOP
             setPadding(dp(36), dp(28), dp(36), 0)
@@ -54,15 +61,20 @@ class DetailActivity : Activity() {
                 addView(title)
                 addView(meta, params(MATCH, WRAP, top = dp(6)))
                 addView(plot, params(MATCH, WRAP, top = dp(10)))
+                addView(plotGhost, params(MATCH, WRAP, top = dp(10)))
                 addView(buttons, params(MATCH, WRAP, top = dp(14)))
                 addView(cast, params(MATCH, WRAP, top = dp(8)))
+                addView(castGhost, params(MATCH, WRAP, top = dp(8)))
                 addView(message, params(MATCH, WRAP, top = dp(8)))
             }, params(0, WRAP, 1f))
         }
         setContentView(column().apply {
             setBackgroundColor(BG)
             addView(head, params(MATCH, WRAP))
-            addView(seasons, params(MATCH, 0, 1f, top = dp(6)))
+            addView(FrameLayout(context).apply {
+                addView(seasons, FrameLayout.LayoutParams(MATCH, MATCH))
+                addView(seasonsGhost, FrameLayout.LayoutParams(MATCH, MATCH))
+            }, params(MATCH, 0, 1f, top = dp(6)))
         })
     }
 
@@ -72,7 +84,21 @@ class DetailActivity : Activity() {
         head.setPadding(dp(30), dp(18), dp(30), 0)
         title.maxLines = 1; meta.maxLines = 1; plot.maxLines = 2; plot.textSize = 13f
         plot.layoutParams = params(MATCH, WRAP, top = dp(4)); buttons.layoutParams = params(MATCH, WRAP, top = dp(6))
+        plotGhost.removeAllViews(); plotGhost.addView(Shimmer.text(this, 2, plot.lineHeight)); plotGhost.layoutParams = params(MATCH, WRAP, top = dp(4))
         seasons.visible(true)
+    }
+
+    /** Whether the description with the cast has come, or certainly will not. */
+    private var described = false
+    /** The server is being asked. */
+    private var asking = false
+
+    /** Shapes in the place of what is still to come. */
+    private fun look() {
+        val text = asking && !described
+        plot.visible(!text && plot.text.isNotEmpty())
+        plotGhost.visible(text); castGhost.visible(text)
+        seasonsGhost.visible(asking && item?.kind == Kind.SERIES && details?.episodes.isNullOrEmpty())
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -158,12 +184,19 @@ class DetailActivity : Activity() {
     /** Only when episodes could not be fetched. */
     private fun retry(i: Item) {
         for (n in 0 until buttons.childCount) if (buttons.getChildAt(n).tag == RETRY) return
-        buttons.addView(button("Spróbuj ponownie") { message.text = "Wczytuję…"; message.visible(true); fetch(i) }.apply { tag = RETRY }, params(WRAP, WRAP, right = dp(8)))
+        buttons.addView(button("Spróbuj ponownie") { message.visible(false); fetch(i) }.apply { tag = RETRY }, params(WRAP, WRAP, right = dp(8)))
         buttons.getChildAt(buttons.childCount - 1).requestFocus()
     }
 
     /** What is stored shows at once, and the server only corrects it. */
-    private fun fetch(i: Item): Unit = app.soon {
+    private fun fetch(i: Item) {
+        asking = true
+        // Stored data comes at once, and shapes flashing for a moment would only disturb.
+        head.postDelayed(::look, 120)
+        app.soon { try { ask(i) } finally { app.ui { if (!isDestroyed) { asking = false; look() } } } }
+    }
+
+    private fun ask(i: Item) {
         val old = Play.saved(app, i)?.details?.takeIf { it.episodes.isNotEmpty() }
         val known = app.infos.saved(i.key)
         if (old != null || known != null) app.ui {
@@ -174,8 +207,8 @@ class DetailActivity : Activity() {
         }
         // The account server knows nothing more about a film than what is stored.
         if (i.kind == Kind.MOVIE && known != null) {
-            val info = app.infos.load(i, asked = true) ?: return@soon
-            return@soon app.ui { if (!isDestroyed) describe(i, info, null) }
+            val info = app.infos.load(i, asked = true) ?: return
+            return app.ui { if (!isDestroyed) describe(i, info, null) }
         }
         val got = Play.fetch(app, i)
         val result = got.details
@@ -206,6 +239,7 @@ class DetailActivity : Activity() {
         taken = new
         details = d
         if (d.episodes.isNotEmpty()) showSeasons(d.episodes)
+        look()
     }
     private var taken: List<Any>? = null
 
@@ -216,7 +250,8 @@ class DetailActivity : Activity() {
         if (i.kind == Kind.MOVIE) plot.maxLines = if (cast.photos) 5 else 7
         val text = info?.plot.orEmpty().ifEmpty { d?.plot.orEmpty() }
         if ("${plot.text}" != text) plot.text = text
-        plot.visible(text.isNotEmpty())
+        described = true
+        look()
         line = info?.line.orEmpty().ifEmpty { d?.info.orEmpty() }
         meta.text = facts(item ?: i)
     }

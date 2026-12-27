@@ -59,7 +59,7 @@ class PlayerActivity : Activity() {
     private lateinit var view: PlayerView
     private lateinit var ui: PlayerUi
 
-    private val feed by lazy { Feed(app.line, app.vpn::require) }
+    private val feed by lazy { Feed(app.line, java.io.File(cacheDir, Feed.DIR), app.vpn::require) }
     /** The account the current item plays from; null when the playlist has no account. */
     private var account: Source? = null
     /** Whether after an error the account has been asked about busy connections, and whether we have waited for the server to notice the end of the previous one. */
@@ -186,6 +186,7 @@ class PlayerActivity : Activity() {
         view.player = null
         app.monitor.end()
         feed.close(player)
+        feed.forget()
         player?.release()
         player = null
         request++
@@ -283,7 +284,7 @@ class PlayerActivity : Activity() {
         ui.say(notice)
         loaded = true
         if (since == 0L) since = SystemClock.elapsedRealtime()
-        feed.open(p, url, start, item.userAgent, item.referer, account, account?.let { app.settings.connections(it.id) } ?: 1, play = !paused && !muted && !seeker.stopped)
+        feed.open(p, url, start, item.userAgent, item.referer, account, account?.let { app.settings.connections(it.id) } ?: 1, play = !paused && !muted && !seeker.stopped, film = !PlayQueue.isLive)
     }
 
     /** Where the film is; until it loads, the place it was going to start from counts. */
@@ -297,11 +298,13 @@ class PlayerActivity : Activity() {
         ui.link(app.vpn.connected, Status.vpn(app), Status.place(app))
         if (!app.vpn.connected) {
             save()
+            if (feed.offline(p)) return
             startAt = position()
             handler.removeCallbacksAndMessages(RETRY)
             feed.close(p)
             ui.say(blocked())
         } else if (p.playbackState == Player.STATE_IDLE && !ui.asking) reopen(0)
+        else feed.online()
     }
 
     private fun reopen(delay: Long) {
@@ -323,6 +326,7 @@ class PlayerActivity : Activity() {
 
         override fun onPlayerError(error: PlaybackException) {
             seeker.failed()
+            feed.failed(error)
             val http = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
             Log.i("SzybkaTV", "Błąd: ${current?.title}: ${error.errorCodeName}${if (http != null) " HTTP $http" else ""}, próba ${retries + 1}, po ${SystemClock.elapsedRealtime() - since} ms")
             val item = current
@@ -646,7 +650,7 @@ class PlayerActivity : Activity() {
         override fun run() {
             draw(); nextCard()
             val p = player
-            if (p != null) app.monitor.tick(p.playWhenReady && p.playbackState != Player.STATE_READY && (PlayQueue.isLive || p.playbackState != Player.STATE_ENDED))
+            if (p != null) { feed.look(p); app.monitor.tick(p.playWhenReady && p.playbackState != Player.STATE_READY && (PlayQueue.isLive || p.playbackState != Player.STATE_ENDED)) }
             val waits = PlayQueue.isLive && p != null && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING
             if (stall.tick(waits, SystemClock.elapsedRealtime()) && spareSource != null) nextSource()
             handler.postDelayed(this, 500)
