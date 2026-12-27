@@ -172,4 +172,25 @@ class MonitorTest {
         views(d).filterIsInstance<StableList>().single().let { it.performItemClick(it.getChildAt(1), 1, 1) }; settle()
         val x = texts(ShadowDialog.getLatestDialog().window!!.decorView); assertTrue(x, "Zapytanie" in x && "Content-Type: video/x-matroska" in x && "40 kB" in x)
     }
+    private fun shot(name: String, v: View) { val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b)); val o = java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o); java.util.Base64.getEncoder().encodeToString(o.toByteArray()).chunked(4000).forEach { println("SHOT $name $it") } }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun shots() {
+        val real = System.currentTimeMillis(); var now = real - 30 * 60_000; val t = Traffic { now }; val rnd = java.util.Random(5)
+        var r = t.open("film (mkv)", "GET film (mkv), http\nRange: bytes=0-"); r.code = 206; r.wait = 140
+        for (n in 0 until 1800) { now += 1000
+            val broken = n in 700..760 || n in 1300..1330
+            if (!broken) t.got(r, (1_000_000 + rnd.nextInt(600_000)).toLong())
+            if (n == 700 || n == 1300) { t.close(r); r.error = "SocketTimeoutException"; val b = t.open("film (mkv)", "GET"); b.error = "SocketTimeoutException"; b.why = "x"; t.close(b) }
+            if (n % 90 == 0 && !broken) { t.close(r); r = t.open("film (mkv)", "GET film (mkv), http\nRange: bytes=${n * 1_300_000L}-"); r.code = 206; r.wait = 90L + rnd.nextInt(200); r.answer = "http/1.1 206 Partial Content\nContent-Type: video/x-matroska\nContent-Length: 2147483648"; r.steps = "serwer: DNS 2 ms, połączenie po 41 ms, odpowiedź po 88 ms" }
+        }
+        Meter::class.java.getDeclaredField("traffic").apply { isAccessible = true }.set(app.meter, t)
+        val c = Class.forName("pl.szybkatv.data.Monitor\$Break").declaredConstructors.first().apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") val recent = Monitor::class.java.getDeclaredField("recent").apply { isAccessible = true }.get(m) as ArrayList<Any>
+        for ((s, b) in listOf(700 to Blame.SERVER, 1300 to Blame.INTERNET)) recent += c.newInstance(0L, real - (1800 - s) * 1000L, true).also { x -> x.javaClass.getDeclaredField("ms").apply { isAccessible = true }.set(x, if (s == 700) 60_000L else 30_000L); x.javaClass.getDeclaredField("certain").apply { isAccessible = true }.set(x, Verdict(b, "")) }
+        m.begin("Bunt S1 O2", "Moje konto", false); m.ready(); pass(20_000, false); m.failed(HttpError(503, 0)) {}; pass(3_000, true); pass(20_000, false); m.end(); recent.removeAt(recent.size - 1); settle()
+        val a = Robolectric.buildActivity(AnalysisActivity::class.java).setup().get(); settle(); shot("analiza", a.window.decorView)
+        views(a.window.decorView).filterIsInstance<android.widget.Button>().first { it.text == "Zapytania" }.performClick(); settle(); val d = ShadowDialog.getLatestDialog().window!!.decorView; shot("siec", d)
+        views(d).filterIsInstance<StableList>().single().let { it.performItemClick(it.getChildAt(1), 1, 1) }; settle(); shot("zapytanie", ShadowDialog.getLatestDialog().window!!.decorView)
+    }
 }
