@@ -78,6 +78,9 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
         if (!keep) scrollToPosition(0)
     }
 
+    /** Other rows are about to come, so those still waiting in the queue are not read any more. */
+    fun drop() { version++ }
+
     val isTop get() = !canScrollVertically(-1)
     /** Back deep inside a row returns to its start. */
     fun rowToStart(): Boolean {

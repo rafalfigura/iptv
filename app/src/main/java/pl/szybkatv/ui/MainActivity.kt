@@ -216,6 +216,7 @@ class MainActivity : Activity() {
         app.settings.type = k
         typeChanged = SystemClock.uptimeMillis()
         results.person = null
+        rows.drop()
         reload(keep = false)
         if (searching) typed(0)
     }
@@ -268,6 +269,7 @@ class MainActivity : Activity() {
         list += Row("end", "", null)
         val first = started > 0
         rows.show(list, q, keep, light)
+        if (any) app.search { Home.warm(app.db, app.settings, q) }
         empty.visible(!any)
         blank.visible(!any && sources <= 0)
         if (blank.isShown && (currentFocus == null || rows.hasFocus())) blank.requestFocus()

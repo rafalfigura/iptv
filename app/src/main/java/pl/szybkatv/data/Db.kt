@@ -178,8 +178,22 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     }
 
     /** Call after committing a transaction that changed the groups. */
-    fun regrouped() { synchronized(this) { groupsAt++; cached = null } }
+    fun regrouped() { synchronized(this) { groupsAt++; cached = null }; recount() }
     private var groupsAt = 0
+
+    /** Answers that need the whole playlist, such as the number of items in every category. They stay until the playlist or hidden categories change. */
+    private val counted = HashMap<List<Any>, Any>()
+    private var countedAt = 0
+    private fun recount() { synchronized(this) { countedAt++; counted.clear() } }
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> counted(vararg key: Any, read: () -> T): T {
+        val k = key.asList()
+        val at = synchronized(this) { counted[k]?.let { return it as T }; countedAt }
+        // Counted while the playlist was changing, it is good for this one answer only, as with the groups.
+        return read().also { synchronized(this) { if (at == countedAt) { if (counted.size >= 60) counted.clear(); counted[k] = it } } }
+    }
+    /** Everything in the query and the settings that decides which items are visible. */
+    private fun sieve(q: Query) = listOf(q.regions, q.minQuality, q.adult, off(), strict())
 
     /** Versions from all accounts, switched off ones too, because progress and favourites are shared with them. For playing and showing use [versions]. */
     fun groups(): Groups { cached?.let { return it }; val at = synchronized(this) { groupsAt }; return read(at) }
@@ -356,7 +370,12 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     fun kinds(q: Query) = if (q.kind == Query.ANY) "i.kind IN (0,1,2)" else "i.kind=${q.kind}"
 
     /** Non-empty categories in playlist order; hidden ones only on request. */
-    fun categories(q: Query, hidden: Boolean = false): List<Category> {
+    fun categories(q: Query, hidden: Boolean = false): List<Category> =
+        // Each type is counted once, so going from all types to one of them counts nothing again.
+        if (q.kind == Query.ANY) listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES).flatMap { categories(q.with(it), hidden) }.sortedBy { it.id }
+        else counted("categories", q.kind, sieve(q), hidden) { count(q, hidden) }
+
+    private fun count(q: Query, hidden: Boolean): List<Category> {
         val args = ArrayList<String>()
         val where = filters(q, args, hidden = hidden)
         val extra = extra(kinds(q) + where, args)
@@ -532,7 +551,9 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     }
 
     /** New items from the last [days] days, newest first. */
-    fun addedIds(q: Query, days: Int, limit: Int): LongArray {
+    fun addedIds(q: Query, days: Int, limit: Int): LongArray = counted("added", q.kind, sieve(q), days, limit, System.currentTimeMillis() / 3_600_000) { added(q, days, limit) }
+
+    private fun added(q: Query, days: Int, limit: Int): LongArray {
         val now = System.currentTimeMillis() / 1000
         val args = ArrayList<String>()
         val kinds = if (q.kind == Query.ANY) "+i.kind IN (1,2)" else "+i.kind=${q.kind}"
@@ -550,8 +571,10 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
             RowOrder.NAME -> { val c = java.text.Collator.getInstance(java.util.Locale("pl")); all.sortedWith { a, b -> c.compare(a.name, b.name) } }
             RowOrder.LIST -> mixed(all)
             RowOrder.NEWEST -> {
-                val at = readableDatabase.rawQuery("SELECT i.cat,MAX(i.added) FROM item i WHERE ${kinds(q)} AND i.added<=${System.currentTimeMillis() / 1000 + 86400} GROUP BY i.cat", null)
-                    .map { it.getLong(0) to it.getLong(1) }.toMap()
+                val at = counted("newest", q.kind) {
+                    readableDatabase.rawQuery("SELECT i.cat,MAX(i.added) FROM item i WHERE ${kinds(q)} AND i.added<=${System.currentTimeMillis() / 1000 + 86400} GROUP BY i.cat", null)
+                        .map { it.getLong(0) to it.getLong(1) }.toMap()
+                }
                 all.sortedByDescending { at[it.id] ?: 0 }
             }
             else -> {
@@ -585,6 +608,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+            recount()
         }
     }
 
@@ -743,7 +767,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
             }
             also()
             db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        } finally { db.endTransaction(); recount() }
     }
 
     fun hiddenCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM hidden", null).map { it.getInt(0) }.first()
@@ -751,6 +775,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     fun unhideAll() {
         writableDatabase.execSQL("DELETE FROM hidden")
         writableDatabase.execSQL("UPDATE category SET hidden=0")
+        recount()
     }
 
     inline fun <T> Cursor.map(f: (Cursor) -> T): List<T> = use {

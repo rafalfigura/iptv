@@ -131,6 +131,30 @@ class SideMenuTest {
         assertEquals("", "${bar.search.text}"); assertTrue(rows.isShown); assertEquals("Familijne", place().first.substringBefore(" ("))
     }
 
+    /** Rows far below are only names until somebody goes there. */
+    @Test fun onlyRowsNearTheScreenAreRead() {
+        views(bar.types).single { it.contentDescription == "Filmy" }.performClick(); settle(40)
+        @Suppress("UNCHECKED_CAST") val all = (RowsView::class.java.getDeclaredField("rows").apply { isAccessible = true }.get(rows) as List<Row>).filter { it.category != null }
+        assertEquals(6, all.size); assertNotNull(all[0].items); assertNull("${all.map { it.items?.size }}", all.last().items)
+        openMenu(); val n = names.size - 1; list.setSelection(n); settle(5); pick(n)
+        assertEquals("read after the jump", 9, all.last().items?.size)
+    }
+
+    /** The numbers kept in memory follow every change of what is visible. */
+    @Test fun countsFollowHiddenCategoriesAndAccounts() {
+        val db = app.db; val q = Home.query(app.settings)
+        fun seen(k: Int) = db.categories(q.with(k)).map { "${it.name} ${it.count}" }
+        Home.warm(db, app.settings, q)
+        assertEquals(13, seen(Query.ANY).size); assertEquals(6, seen(Kind.MOVIE).size); assertEquals(seen(Query.ANY).toSet(), listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES).flatMap(::seen).toSet())
+        db.setHidden(db.categoryIds(Kind.MOVIE, "Komedie"), true); assertFalse("Komedie 9" in seen(Kind.MOVIE)); assertFalse("Komedie 9" in seen(Query.ANY)); assertEquals(6, db.categories(q.with(Kind.MOVIE), hidden = true).size)
+        db.unhideAll(); assertTrue("Komedie 9" in seen(Kind.MOVIE))
+        val id = db.sources().single().id
+        db.replaceHidden(mapOf(id to setOf("${Kind.LIVE}:Sport"))) {}; assertFalse("Sport 9" in seen(Kind.LIVE)); db.unhideAll()
+        app.settings.setPaused(id, true); assertTrue(seen(Query.ANY).isEmpty()); app.settings.setPaused(id, false); assertEquals(13, seen(Query.ANY).size)
+        File(Source.dir(app), "t.m3u").appendText("#EXTINF:-1 group-title=\"Komedie\",Nowy film (2022)\nhttp://h/movie/nowy.mp4\n")
+        Importer(app, db, { _, _ -> true }) {}.run(db.source(id)!!); assertTrue("${seen(Kind.MOVIE)}", "Komedie 10" in seen(Kind.MOVIE))
+    }
+
     @Test fun menuWithoutRowsStillChangesTheType() {
         app.db.sources().forEach { app.settings.setPaused(it.id, true) }; app.changed()
         a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle(30)
