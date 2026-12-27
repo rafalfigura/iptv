@@ -57,7 +57,8 @@ class NetChart(context: Context) : View(context) {
         fill.color = LINE
         for (r in good) c.drawCircle(x(r.at), end1 - (r.wait / most).toFloat() * each, 4 * d, fill)
         stroke.color = SERVER
-        for (r in s.requests) if (r.bad && r.at >= s.from) { val a = x(r.at); val y = top1 + 6 * d; val z = 4 * d; c.drawLine(a - z, y - z, a + z, y + z, stroke); c.drawLine(a - z, y + z, a + z, y - z, stroke) }
+        // A stream that broke later belongs to the moment it broke, not to its beginning.
+        for (r in s.requests) { val t = if (r.wait >= 0 && r.error.isNotEmpty()) r.end else r.at; if (!r.bad || t < s.from) continue; val a = x(t); val y = top1 + 6 * d; val z = 4 * d; c.drawLine(a - z, y - z, a + z, y + z, stroke); c.drawLine(a - z, y + z, a + z, y - z, stroke) }
 
         val fast = Traffic.top(s.speed.maxOrNull() ?: 0.0, 5.0)
         axis(c, "Pobieranie, Mb/s", left, right, top2, end2, "${fast.toLong()}")
@@ -124,7 +125,7 @@ class NetPanel(private val a: Activity) {
         override fun getView(position: Int, old: View?, parent: ViewGroup): View {
             val v = old ?: a.row().apply {
                 setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7))
-                addView(a.label(size = 13f, color = DIM), params(a.dp(76), WRAP)); addView(a.label(size = 13f), params(0, WRAP, 1f)); addView(a.label(size = 13f), params(0, WRAP, 2f)); addView(a.label(size = 13f, color = DIM))
+                addView(a.label(size = 13f, color = DIM), params(a.dp(76), WRAP)); addView(a.label(size = 13f), params(0, WRAP, 1f)); addView(a.label(size = 13f), params(0, WRAP, 2f)); addView(a.label(size = 13f, color = DIM).apply { gravity = android.view.Gravity.END }, params(0, WRAP, 2f))
             }
             val r = all[position]
             listOf(Errors.stamp(r.at).substringAfter(' '), r.what, response(r), data(r)).forEachIndexed { i, t -> ((v as ViewGroup).getChildAt(i) as TextView).text = t }

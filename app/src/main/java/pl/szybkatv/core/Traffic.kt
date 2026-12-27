@@ -88,7 +88,7 @@ class Traffic(private val clock: () -> Long = System::currentTimeMillis) {
         fun kind(path: String): String {
             val ext = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
             return when (ext) {
-                "m3u8" -> "spis fragmentów (m3u8)"
+                "m3u8" -> "spis fragmentów"
                 "ts" -> "strumień (ts)"
                 "mkv", "mp4", "avi", "mov", "m4v", "webm", "mpg", "wmv", "flv" -> "film ($ext)"
                 "m4s", "aac", "vtt" -> "fragment ($ext)"
