@@ -176,6 +176,7 @@ class SettingsActivity : Activity() {
             o.id == Options.OVERLAY -> Overlay.open(this)
             o.id == "config" -> PhoneActivity.open(this, "/config")
             o.id == "errors" -> startActivity(Intent(this, ErrorsActivity::class.java))
+            o.id == "analysis" -> startActivity(Intent(this, AnalysisActivity::class.java))
             o.id == "rows" -> OrderActivity.open(this, app.settings.type)
             o.id == "categories" -> startActivity(Intent(this, CategoriesActivity::class.java))
             o.id == "account:0" -> startActivity(Intent(this, SourcesActivity::class.java))
