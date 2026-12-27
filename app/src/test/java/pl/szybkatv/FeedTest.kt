@@ -79,6 +79,7 @@ class FeedTest {
             assertTrue(p.isCurrentMediaItemSeekable)
             assertTrue("$name is whole on the disk: ${disk()}, $asked", wait { feed.look(p); feed.reserve >= 0 && disk() >= file(name).length() })
             assertTrue("$asked", asked.size >= 3)
+            assertTrue("the bar is light to the end", wait { feed.ready(p) >= p.duration * 9 / 10 })
             val had = asked.size
             // The same film once more, as after an error: everything is there, also without Surfshark.
             vpn = false

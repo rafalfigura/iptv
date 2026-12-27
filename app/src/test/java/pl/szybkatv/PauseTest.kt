@@ -25,9 +25,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
 import pl.szybkatv.data.Episode
 import pl.szybkatv.data.Vpn
+import pl.szybkatv.ui.ACCENT
+import pl.szybkatv.ui.Bar
 import pl.szybkatv.ui.PlayQueue
 import pl.szybkatv.ui.Playable
 import pl.szybkatv.ui.PlayerActivity
@@ -115,6 +118,17 @@ class PauseTest {
         val before = ends(900_000); press(KeyEvent.KEYCODE_MEDIA_PAUSE); settle(1_000)
         assertTrue("${ui.end.text}", ui.end.isShown && "${ui.end.text}" in listOf(before, ends(900_000)))
         fake.dur = -1; settle(2_000); assertEquals("", "${ui.end.text}")
+    }
+
+    /** At 100 of 1000 seconds, with 60 in memory: blue to 10%, lighter to 16%, then the empty bar. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun theBarShowsWhatIsReady() {
+        fun colors(vararg at: Float): List<Int> { val b = Bitmap.createBitmap(ui.bar.width, ui.bar.height, Bitmap.Config.ARGB_8888); ui.bar.draw(Canvas(b)); return at.map { b.getPixel((it * b.width).toInt(), b.height / 2) } }
+        press(KeyEvent.KEYCODE_MEDIA_PAUSE); settle(1_000)
+        assertEquals(0.16f, ui.bar.ready, 0.001f)
+        assertEquals(listOf(ACCENT, Bar.READY, 0xFF3A4455.toInt()), colors(0.05f, 0.13f, 0.3f))
+        fake.ahead = 5_000_000; settle(1_000); assertEquals("never past the end", 1f, ui.bar.ready, 0f)
+        fake.dur = -1; settle(1_000); assertEquals("unknown length", 0f, ui.bar.ready, 0f)
     }
 
     @Test fun pauseSurvivesErrorAndRetry() {

@@ -669,6 +669,7 @@ class PlayerActivity : Activity() {
         ui.total.text = if (dur > 0) Seek.time(dur) else ""
         ui.end.text = if (dur > 0) "koniec o ${hour(System.currentTimeMillis() + dur - at)}" else ""
         ui.bar.show(if (dur > 0) at.toFloat() / dur else 0f)
+        ui.bar.ready = if (dur > 0) feed.ready(p).toFloat() / dur else 0f
         ui.bar.visibility = android.view.View.VISIBLE
     }
 
