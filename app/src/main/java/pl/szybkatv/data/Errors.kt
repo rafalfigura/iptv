@@ -7,7 +7,9 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
 import org.json.JSONException
 import pl.szybkatv.App
+import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Scrub
+import pl.szybkatv.core.Verdict
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,15 +27,29 @@ class Errors(private val app: App) {
         PLAY("odtwarzanie"), EPISODES("odcinki"), LIST("lista"), GUIDE("program TV"), ACCOUNT("konto"), VPN("Surfshark"), UPDATE("aktualizacja"), IMAGES("obrazki"), APP("aplikacja")
     }
 
-    class Entry(val id: Long, val area: Area, val first: Long, val last: Long, val count: Int, val account: String, val title: String, val text: String, val detail: String) {
+    class Entry(val id: Long, val area: Area, val first: Long, val last: Long, val count: Int, val account: String, val title: String, val text: String, val detail: String, /** Every occurrence, the newest first; older versions of the app did not save them. */ val times: List<Time> = emptyList()) {
         fun whenText() = stamp(last) + if (count > 1) "  ×$count, od ${stamp(first)}" else ""
         /** What it concerns; may be empty. */
         fun about() = listOf(account, title).filter { it.isNotEmpty() }.joinToString("  ·  ")
-        fun whole() = listOf("${stamp(last)}  ${area.label}" + if (count > 1) "  (razy: $count, pierwszy raz ${stamp(first)})" else "", about(), text, detail).filter { it.isNotEmpty() }.joinToString("\n")
+        /** "serwer 11, internet 2"; empty when nobody judged it. */
+        fun blamed() = Blame.count(times.mapNotNull { it.blame })
+        /** Technical details with every occurrence. */
+        fun more(): String {
+            val told = times.filter { it.detail.isNotEmpty() || count > 1 }
+            val head = if (count > 1) "Każde wystąpienie" + (if (told.size < count) " (zapisane ostatnie ${told.size} z $count)" else "") + ":\n" else ""
+            val blamed = blamed().let { if (it.isEmpty()) "" else "Winny: $it" }
+            return listOf(blamed, detail, if (told.isEmpty()) "" else head + told.joinToString("\n\n") { t -> listOf(stamp(t.at) + t.blame?.let { "  ${it.label}" }.orEmpty(), t.detail).filter { it.isNotEmpty() }.joinToString("\n") }).filter { it.isNotEmpty() }.joinToString("\n\n")
+        }
+        fun whole() = listOf("${stamp(last)}  ${area.label}" + if (count > 1) "  (razy: $count, pierwszy raz ${stamp(first)})" else "", about(), text, more()).filter { it.isNotEmpty() }.joinToString("\n")
     }
+
+    /** One occurrence: what differs between repetitions of the same error. */
+    class Time(val at: Long, val blame: Blame?, val detail: String)
 
     private class Base(c: Context) : SQLiteOpenHelper(c, "errors.db", null, 1) {
         override fun onCreate(d: SQLiteDatabase) = d.execSQL("CREATE TABLE error(id INTEGER PRIMARY KEY AUTOINCREMENT,area TEXT,first INTEGER,last INTEGER,n INTEGER,account TEXT,title TEXT,text TEXT,detail TEXT,sign TEXT)")
+        /** Beside the old table and without a new version number, so that an earlier version of the app can still open this file. */
+        override fun onOpen(d: SQLiteDatabase) { d.execSQL("CREATE TABLE IF NOT EXISTS seen(id INTEGER PRIMARY KEY AUTOINCREMENT,error INTEGER,at INTEGER,blame TEXT,detail TEXT)"); d.execSQL("CREATE INDEX IF NOT EXISTS seen_error ON seen(error)") }
         override fun onUpgrade(d: SQLiteDatabase, old: Int, new: Int) = Unit
     }
 
@@ -101,11 +117,11 @@ class Errors(private val app: App) {
      * May be called from any thread; returns at once. Things interrupted on purpose are not errors.
      * [ms] is how long it took, [attempt] which attempt it was, [more] further technical lines.
      */
-    fun add(area: Area, text: String, e: Throwable? = null, account: String = "", title: String = "", ms: Long = -1, attempt: Int = 0, more: String = "", code: String = "") {
+    fun add(area: Area, text: String, e: Throwable? = null, account: String = "", title: String = "", ms: Long = -1, attempt: Int = 0, more: String = "", code: String = "",
+            /** When it happened, if not now. */ at: Long = System.currentTimeMillis(), /** Whose fault it was. */ verdict: Verdict? = null, /** Times of the steps of the connection. */ steps: String = "") {
         if (e != null && generateSequence(e) { it.cause }.take(8).any { it is Halted || it is InterruptedException }) return
         // A refusal without Surfshark matters only where somebody was waiting; the loss of Surfshark has its own entry.
         if (e is Vpn.Blocked && area != Area.PLAY && area != Area.EPISODES) return
-        val at = System.currentTimeMillis()
         val facts = facts()
         try {
             line.execute {
@@ -113,11 +129,12 @@ class Errors(private val app: App) {
                     val s = scrub()
                     val what = if (e == null) "" else "błąd: ${chain(e)}"
                     val stage = if (e == null) "" else stage(e).let { if (it.isEmpty()) "" else "etap: $it" }
-                    val said = if (e == null) "" else messages(e).joinToString(" | ").let { if (it.isEmpty()) "" else "treść: ${s.text(it).take(300)}" }
+                    val said = if (e == null) "" else messages(e).joinToString(" | ").let { if (it.isEmpty()) "" else "treść: ${Causes.plain(s.text(it)).take(3000)}" }
                     val where = if (e == null || area != Area.APP) "" else trace(e, null)
                     val fixed = listOf(what, code, stage, said, s.name(more), where).filter { it.isNotEmpty() }
                     val changing = listOf(if (attempt > 0) "próba: $attempt" else "", if (ms >= 0) "czas: $ms ms" else "", facts)
-                    store(area, at, s.name(account), s.name(title), s.text(text), (fixed + changing.filter { it.isNotEmpty() }).joinToString("\n"), listOf(what, code, stage).joinToString("|"))
+                    store(area, at, s.name(account), s.name(title), s.text(text), (fixed + changing.filter { it.isNotEmpty() }).joinToString("\n"), listOf(what, code, stage).joinToString("|"), verdict?.blame,
+                        listOf(verdict?.why.orEmpty(), changing.take(2).filter { it.isNotEmpty() }.joinToString(", "), s.name(steps)).filter { it.isNotEmpty() }.joinToString("\n"))
                 } catch (x: Exception) { Log.w(TAG, "Historia błędów: ${x.javaClass.simpleName}") }
             }
         } catch (x: java.util.concurrent.RejectedExecutionException) { }
@@ -135,16 +152,19 @@ class Errors(private val app: App) {
     private fun name() = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
 
     /** The same thing in a row becomes one entry; pictures and account checks come many at a time, so for them an hour counts and not only the last entry. */
-    private fun store(area: Area, at: Long, account: String, title: String, text: String, detail: String, sign: String) {
+    private fun store(area: Area, at: Long, account: String, title: String, text: String, detail: String, sign: String, blame: Blame? = null, one: String = "") {
         val key = listOf(area.name, account, title, text, sign).joinToString("\u0001")
         val d = base.writableDatabase
         d.beginTransaction()
         try {
             val same = d.rawQuery(if (area == Area.IMAGES || area == Area.ACCOUNT) "SELECT id,sign FROM error WHERE sign=? AND last>${at - HOUR} ORDER BY id DESC LIMIT 1" else "SELECT id,sign FROM error WHERE ?<>'' ORDER BY last DESC,id DESC LIMIT 1", arrayOf(key))
                 .use { c -> if (c.moveToFirst() && c.getString(1) == key) c.getLong(0) else 0L }
-            if (same > 0) d.execSQL("UPDATE error SET n=n+1,last=MAX(last,?),detail=? WHERE id=?", arrayOf<Any>(at, detail, same))
-            else d.insert("error", null, ContentValues().apply { put("area", area.name); put("first", at); put("last", at); put("n", 1); put("account", account); put("title", title); put("text", text); put("detail", detail.take(4000)); put("sign", key) })
+            val id = if (same > 0) same.also { d.execSQL("UPDATE error SET n=n+1,last=MAX(last,?),detail=? WHERE id=?", arrayOf<Any>(at, detail.take(8000), same)) }
+            else d.insert("error", null, ContentValues().apply { put("area", area.name); put("first", at); put("last", at); put("n", 1); put("account", account); put("title", title); put("text", text); put("detail", detail.take(8000)); put("sign", key) })
             d.execSQL("DELETE FROM error WHERE last<${System.currentTimeMillis() - DAYS * 24 * HOUR} OR id NOT IN (SELECT id FROM error ORDER BY last DESC,id DESC LIMIT $MAX)")
+            d.insert("seen", null, ContentValues().apply { put("error", id); put("at", at); put("blame", blame?.name.orEmpty()); put("detail", one) })
+            d.execSQL("DELETE FROM seen WHERE error=$id AND id NOT IN (SELECT id FROM seen WHERE error=$id ORDER BY id DESC LIMIT $TIMES)")
+            d.execSQL("DELETE FROM seen WHERE error NOT IN (SELECT id FROM error)")
             d.setTransactionSuccessful()
         } finally { d.endTransaction() }
         version++
@@ -152,24 +172,38 @@ class Errors(private val app: App) {
 
     /** The newest first. Call off the main thread; waits for entries already on their way. */
     fun list(area: Area? = null): List<Entry> = on {
+        val times = HashMap<Long, ArrayList<Time>>()
+        base.readableDatabase.rawQuery("SELECT error,at,blame,detail FROM seen ORDER BY at DESC,id DESC", null).use { c ->
+            while (c.moveToNext()) times.getOrPut(c.getLong(0)) { ArrayList() } += Time(c.getLong(1), c.getString(2).takeIf { it.isNotEmpty() }?.let(Blame::of), c.getString(3))
+        }
         base.readableDatabase.rawQuery("SELECT id,area,first,last,n,account,title,text,detail FROM error ORDER BY last DESC,id DESC", null).use { c ->
             val out = ArrayList<Entry>()
             while (c.moveToNext()) {
                 val a = Area.entries.firstOrNull { it.name == c.getString(1) } ?: continue
-                if (area == null || a == area) out += Entry(c.getLong(0), a, c.getLong(2), c.getLong(3), c.getInt(4), c.getString(5), c.getString(6), c.getString(7), c.getString(8))
+                if (area == null || a == area) out += Entry(c.getLong(0), a, c.getLong(2), c.getLong(3), c.getInt(4), c.getString(5), c.getString(6), c.getString(7), Causes.plain(c.getString(8)), times[c.getLong(0)].orEmpty())
             }
             out
         }
     }
 
-    fun clear() = on { base.writableDatabase.execSQL("DELETE FROM error"); version++; Unit }
+    fun clear() = on { base.writableDatabase.execSQL("DELETE FROM error"); base.writableDatabase.execSQL("DELETE FROM seen"); version++; Unit }
 
-    private fun <T> on(block: () -> T): T { val f = FutureTask(block); line.execute(f); return f.get(8, TimeUnit.SECONDS) }
+    /** Work for the same quiet thread, with everything that has to be hidden. */
+    internal fun later(block: (Scrub) -> Unit) = try {
+        line.execute { try { block(scrub()) } catch (e: Exception) { Log.w(TAG, "Historia błędów: ${e.javaClass.simpleName}") } }
+    } catch (e: java.util.concurrent.RejectedExecutionException) { }
+
+    /** Takes secrets out of a text that is about to be shown; [done] comes on the main thread. */
+    fun clean(text: String, done: (String) -> Unit) = later { s -> val t = Causes.plain(text.lines().joinToString("\n") { s.text(it) }); app.ui { done(t) } }
+
+    internal fun <T> on(block: () -> T): T { val f = FutureTask(block); line.execute(f); return f.get(8, TimeUnit.SECONDS) }
 
     companion object {
         private const val TAG = "SzybkaTV"
         const val MAX = 500
         const val DAYS = 14
+        /** How many occurrences of one error are kept. */
+        const val TIMES = 100
         const val FILE = "szybka-tv-bledy.txt"
         private const val HOUR = 3600_000L
         private const val FACTS = "Surfshark: "
@@ -179,6 +213,9 @@ class Errors(private val app: App) {
         fun stamp(at: Long): String = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.ROOT).format(Date(at))
 
         fun text(all: List<Entry>) = "Szybka TV, historia błędów, ${stamp(System.currentTimeMillis())}\n\n" + all.joinToString("\n\n") { it.whole() } + "\n"
+
+        /** One error in a few technical lines. */
+        fun describe(e: Throwable, s: Scrub) = listOf("błąd: ${chain(e)}", stage(e).let { if (it.isEmpty()) "" else "etap: $it" }, messages(e).joinToString(" | ").let { if (it.isEmpty()) "" else "treść: ${Causes.plain(s.text(it)).take(3000)}" }).filter { it.isNotEmpty() }.joinToString("\n")
 
         /** Kinds of errors from the outside in, with codes. */
         fun chain(e: Throwable) = Health.why(e)

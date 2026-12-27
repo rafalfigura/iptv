@@ -129,7 +129,7 @@ class ErrorsTest {
         val t = texts(a.window.decorView); assertTrue("$t", "Nie udało się pobrać odcinków" in t && "odcinki  ·  Moje konto  ·  Bunt" in t)
         fun list(v: View): StableList? = v as? StableList ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { list(g.getChildAt(it)) } }
         val l = list(a.window.decorView)!!; l.performItemClick(l.getChildAt(1), 1, 1); settle(3)
-        assertTrue("HttpError HTTP 503" in shadowOf(ShadowDialog.getLatestDialog() as android.app.AlertDialog).message.toString())
+        val d = texts(ShadowDialog.getLatestDialog().window!!.decorView).joinToString("\n"); assertTrue(d, "HttpError HTTP 503" in d && "Nie udało się pobrać odcinków" in d)
         assertTrue(Options(app).section(Options.SECTIONS.size - 1).any { it.id == "errors" }); assertFalse("błąd" in Config.text(app))
     }
 

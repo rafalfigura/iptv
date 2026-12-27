@@ -26,7 +26,6 @@ import pl.szybkatv.data.Account
 import pl.szybkatv.data.Line
 import pl.szybkatv.data.Net
 import pl.szybkatv.data.Source
-import pl.szybkatv.data.Vpn
 import java.io.File
 import java.io.IOException
 import kotlin.concurrent.thread
@@ -37,8 +36,6 @@ class Feed(
     private val line: Line,
     /** Where a film is kept ahead of the viewer; null = nowhere. */
     private val dir: File? = null,
-    /** The download of a film broke, but the reserve hides it from the viewer. Called on another thread. */
-    private val trouble: (IOException) -> Unit = {},
     private val guard: () -> Unit,
 ) {
     private var stream: Line.Stream? = null
@@ -83,7 +80,7 @@ class Feed(
         if (!Ahead.fits(to.usableSpace)) return null
         // After a refusal the server is asked again only when the viewer has nothing more to watch.
         val refused = { e: IOException -> generateSequence<Throwable>(e) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException && (it.responseCode in 400..499 || Account.refusal(it.responseCode)) } }
-        return Stored(url, Ahead(to, { to.usableSpace }, refused, { e -> if (generateSequence<Throwable>(e) { it.cause }.none { it is Vpn.Blocked }) trouble(e) })).also { stored = it }
+        return Stored(url, Ahead(to, { to.usableSpace }, refused)).also { stored = it }
     }
 
     private fun from(to: Stored, direct: DataSource.Factory, s: Line.Stream): DataSource.Factory {
