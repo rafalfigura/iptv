@@ -60,6 +60,11 @@ class VersionTest {
         assertEquals(listOf("PL", "EN"), show(q(Kind.MOVIE)).map { it.region })
     }
 
+    @Test fun capitalsMakeNoDifference() {
+        load("Filmy PL" to "Żółty łabędź (2021)", "Filmy 4K" to "PL - ŻÓŁTY ŁABĘDŹ (2021)", "Filmy 4K" to "PL - OBCY (1979)")
+        assertEquals(2, show(q(Kind.MOVIE)).size); assertEquals(2, db.versions(show(q(Kind.MOVIE)).first().id).size)
+    }
+
     @Test fun oneTileButNothingDisappears() {
         films()
         assertEquals(listOf("PL", "EN", "PL"), show(q(Kind.MOVIE)).map { it.region })

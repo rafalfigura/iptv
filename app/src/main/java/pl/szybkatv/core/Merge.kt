@@ -41,9 +41,33 @@ object Merge {
         }
     }
 
+    /**
+     * "PL - DIUNA (2021)" and "Diuna (2021)" from a Polish category are one full name: providers differ in labels and in where they
+     * write the year. Such names get a common [Entry.bare]. Another spelling or another language still stands for something else, and
+     * an unmarked name joins the marked ones only when all of them are in one language.
+     */
+    private fun named(all: List<Entry>): List<Entry> {
+        class Full(val title: String, val region: String)
+        val full = HashMap<String, Full>()
+        fun place(e: Entry) = "${e.kind}:${e.year}:${e.bare}"
+        for ((at, same) in all.filter { it.kind != Kind.LIVE && it.bare.isNotEmpty() }.groupBy(::place)) {
+            val title = same.map { Names.norm(it.name) }.distinct().singleOrNull() ?: continue
+            if (title.isNotEmpty()) full[at] = Full("${same[0].kind}:${same[0].year}:$title", same.map { it.region }.filter { it.isNotEmpty() }.distinct().singleOrNull() ?: "")
+        }
+        val languages = full.values.groupBy({ it.title }, { it.region }).mapValues { (_, r) -> r.filter { it.isNotEmpty() }.distinct() }
+        fun group(f: Full) = "${f.title}|${f.region.ifEmpty { languages.getValue(f.title).singleOrNull() ?: "" }}"
+        // One of the present names, always the same one, because a manually chosen version is stored under it.
+        val common = HashMap<String, String>()
+        for (e in all) if (e.kind != Kind.LIVE) full[place(e)]?.let { f -> common.merge(group(f), e.bare) { a, b -> minOf(a, b) } }
+        return all.map { e ->
+            val bare = (if (e.kind == Kind.LIVE) null else full[place(e)])?.let { common.getValue(group(it)) } ?: e.bare
+            if (bare == e.bare) e else Entry(e.id, e.kind, e.name, e.region, e.quality, e.year, e.cat, bare, e.number)
+        }
+    }
+
     /** Group key of every item. A film without a year is not merged with one that has it, because it may be a different film. */
     fun keys(items: List<Entry>): Map<Long, String> {
-        val all = mended(items)
+        val all = named(mended(items))
         val loose = titles(all)
         // A provider that has two items with different names in one category considers them different; then only an identical name merges them.
         val split = all.groupBy { loose.getValue(it.id) }.filterValues { v -> v.groupBy { it.cat }.any { (_, same) -> same.distinctBy { it.bare }.size > 1 && same.any { it.number == 0 } } }.keys
