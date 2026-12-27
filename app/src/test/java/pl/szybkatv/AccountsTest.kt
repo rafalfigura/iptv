@@ -179,7 +179,8 @@ class AccountsTest {
         assertTrue(bar.iptv.requestFocus()); judge(Health(true, "Działa")); assertFalse(bar.iptv.isShown); assertTrue("fokus nie ginie", bar.types.selected.isFocused)
         judge(Health(true, "Drugie: Konto wygasło", partial = true)); judge(Health(true, "Drugie: Konto wygasło", partial = true)); assertTrue("IPTV: Drugie, konto wygasło" in texts(bar))
         judge(null); assertFalse("bez Surfsharka wystarczy jego wskaźnik", bar.iptv.isShown)
-        assertSame(bar.search, bar.focusSearch(bar.getChildAt(bar.childCount - 1), View.FOCUS_RIGHT))
+        val gear = bar.getChildAt(bar.childCount - 1)
+        assertSame(bar.menu, bar.focusSearch(gear, View.FOCUS_RIGHT)); assertSame(gear, bar.focusSearch(bar.menu, View.FOCUS_LEFT)); assertSame(bar.menu, bar.focusSearch(bar.search, View.FOCUS_LEFT))
     }
 
     @Test fun ownStreamThatHasJustClosedIsNotABusyAccount() {

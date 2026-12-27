@@ -6,6 +6,7 @@ A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and S
 - Language, quality and year are read from the names, so one language choice narrows the whole list down.
 - Versions of the same title are merged into one tile, and a channel that fails switches to another source.
 - Search also looks through the TV guide, up to a week ahead: a broadcast shows its channel, day and hour and has its own icon.
+- The menu icon left of search opens a side panel with the content types and the names of the rows; OK on a name puts that row at the top of the home screen.
 - While a channel is playing, right on the remote opens the list of channels with what is on now.
 - Left and right seek in a film: quick presses add up to one jump, and a held key glides and shows single frames of the passed places.
 - Films and episodes are downloaded up to 15 minutes ahead to the disk, over the same single connection, so a short break in the

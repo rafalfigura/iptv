@@ -25,6 +25,7 @@ import pl.szybkatv.data.Query
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var bar: TopBar
+    private lateinit var menu: SideMenu
     private lateinit var warning: Strip
     private lateinit var status: TextView
     private lateinit var empty: TextView
@@ -44,7 +45,8 @@ class MainActivity : Activity() {
         super.onCreate(state)
         started = SystemClock.elapsedRealtime()
         val hint = label("", 11f, bold = true).apply { setPadding(dp(8), dp(2), dp(8), dp(2)); background = box(0xFF35507C.toInt(), 5); visible(false) }
-        bar = TopBar(this, hint, ::chooseType, { Status.openVpn(this) }, ::openAccounts, { Install.start(this) }) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        bar = TopBar(this, hint, { menu.open(rows.topRow) }, ::chooseType, { Status.openVpn(this) }, ::openAccounts, { Install.start(this) }) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        menu = SideMenu(this, hint, ::chooseType, ::goToRow) { bar.menu.requestFocus() }
         warning = Strip(this).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
             setBackgroundColor(0xFF3A1D22.toInt())
@@ -97,6 +99,7 @@ class MainActivity : Activity() {
                     addView(results, FrameLayout.LayoutParams(MATCH, MATCH))
                 }, params(MATCH, 0, 1f))
             })
+            addView(menu, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(hint, FrameLayout.LayoutParams(WRAP, WRAP))
         })
         app.importAccountFile()
@@ -105,6 +108,7 @@ class MainActivity : Activity() {
 
     /** Everything on the playlists that this person plays in. */
     private fun showPerson(p: pl.szybkatv.data.Person) {
+        menu.close()
         results.person = p
         bar.search.setText(p.name)
         results.list.requestFocus()
@@ -216,12 +220,18 @@ class MainActivity : Activity() {
         if (searching) typed(0)
     }
 
+    /** From the side menu: the chosen row at the top of the home screen, also when the menu was opened over search results. */
+    private fun goToRow(id: String) {
+        if (bar.search.text.isNotEmpty()) bar.search.setText("")
+        rows.jump(id)
+    }
+
     private fun reload(keep: Boolean, light: Boolean = false) {
         seenVersion = app.dataVersion
         val q = Home.query(app.settings)
         val same = keep && shownType == q.kind
         shownType = q.kind
-        bar.types.select(q.kind)
+        bar.types.select(q.kind); menu.types.select(q.kind)
         val n = ++request
         app.read {
             if (n != request) return@read
@@ -243,17 +253,18 @@ class MainActivity : Activity() {
             // The same category from two playlists has one key, but these are two rows.
             var id = if (c == null) e.key else "cat${e.key}"
             while (!ids.add(id)) id += "+"
-            if (c != null) { list += Row(id, "${e.name} (${c.count})", if (c.kind == Kind.LIVE) Look.CHANNEL else Look.POSTER, c, key = e.key); continue }
+            if (c != null) { list += Row(id, "${e.name} (${c.count})", if (c.kind == Kind.LIVE) Look.CHANNEL else Look.POSTER, c, key = e.key, name = e.name); continue }
             when (e.key) {
                 "recent" -> if (h.recent.isNotEmpty()) list += Row(id, e.name, Look.RECENT, items = h.recent, notes = h.recent.map(Tile::progress), key = e.key).apply { now = h.now }
                 "fav" -> if (h.favourites.isNotEmpty()) list += Row(id, e.name, Look.RECENT, items = h.favourites, notes = h.favourites.map(Tile::progress), key = e.key).apply { now = h.now }
-                "watch" -> if (h.watch.isNotEmpty()) list += Row(id, "${e.name} (${e.count})", Look.RECENT, items = h.watch, notes = h.watch.map(Tile::progress), key = e.key)
+                "watch" -> if (h.watch.isNotEmpty()) list += Row(id, "${e.name} (${e.count})", Look.RECENT, items = h.watch, notes = h.watch.map(Tile::progress), key = e.key, name = e.name)
                 Row.TODAY -> list += Row(id, e.name, Look.TODAY, items = h.today, notes = h.today.map { listOf(if (it.kind == Kind.MOVIE) "Film na dziś" else "Serial na dziś", Tile.meta(it)).filter { t -> t.isNotEmpty() }.joinToString("  ·  ") }, key = e.key)
                 "added" -> if (h.added.isNotEmpty()) list += Row(id, e.name, Look.POSTER, items = h.added, notes = h.added.map(Tile::added), key = e.key)
             }
         }
         if (q.kind == Kind.LIVE) list.firstOrNull { it.look == Look.CHANNEL }?.lead = 1
         for (r in list) r.pinned = r.key in pins
+        menu.show(list.toList(), q.kind)
         list += Row("end", "", null)
         val first = started > 0
         rows.show(list, q, keep, light)
@@ -324,6 +335,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            menu.isOpen -> menu.close()
             bar.search.text.isNotEmpty() -> { bar.search.setText(""); rows.post { rows.requestFocus() } }
             rows.rowToStart() -> Unit
             !rows.isTop -> rows.toTop()
@@ -335,13 +347,13 @@ class MainActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             rows.held = event.repeatCount > 0
             // A double or held OK while changing the type does not open categories.
-            if (event.keyCode in OK_KEYS && currentFocus === bar.types.selected && TypeKey.ignore(event.repeatCount, event.eventTime, typeChanged)) return true
+            if (event.keyCode in OK_KEYS && (currentFocus === bar.types.selected || currentFocus === menu.types.selected) && TypeKey.ignore(event.repeatCount, event.eventTime, typeChanged)) return true
         }
         return super.dispatchKeyEvent(event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_SEARCH) { bar.search.requestFocus(); return true }
+        if (keyCode == KeyEvent.KEYCODE_SEARCH) { menu.close(); bar.search.requestFocus(); return true }
         if (keyCode == KeyEvent.KEYCODE_GUIDE) { GuideActivity.open(this); return true }
         if (keyCode == KeyEvent.KEYCODE_MENU) { startActivity(Intent(this, SettingsActivity::class.java)); return true }
         return super.onKeyDown(keyCode, event)
