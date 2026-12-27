@@ -13,6 +13,7 @@ A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and S
 - A held OK on an episode shows its description, date and length, when the account or TMDB has them.
 - A future broadcast in the guide can have a reminder: a card two minutes before, also over other apps once the viewer allows it in Android.
 - Films and series opened before show at once from stored data; the server only corrects them.
+- While something is loading, search and details show moving grey shapes in its place, and a thin line above results means that more may come.
 - Details and search show photos of the cast from TMDB; OK on a person lists everything with them on the playlists.
 - All traffic goes through Surfshark only (`data/Vpn.kt`). Without the tunnel every connection is refused.
   One question to the Surfshark server, also through the tunnel, confirms the connection and tells its country for the top bar.
