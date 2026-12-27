@@ -109,8 +109,9 @@ class Ahead(
     private fun holding(at: Long): Piece? {
         var p = pieces.floorEntry(at)
         repeat(4) {
-            if (p == null || p!!.value.end > at) return p?.value
-            p = pieces.lowerEntry(p!!.key)
+            val e = p ?: return null
+            if (e.value.end > at) return e.value
+            p = pieces.lowerEntry(e.key)
         }
         return null
     }
