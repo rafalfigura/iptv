@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import pl.szybkatv.core.Blame
 import pl.szybkatv.core.Quality
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Seek
@@ -183,6 +184,7 @@ class PlayerActivity : Activity() {
         app.onLink = null
         handler.removeCallbacksAndMessages(null)
         view.player = null
+        app.monitor.end()
         feed.close(player)
         player?.release()
         player = null
@@ -201,6 +203,7 @@ class PlayerActivity : Activity() {
         val i = ((index % n) + n) % n
         save()
         seeker.restart(); ui.seekingDone()
+        app.monitor.end()
         current = null
         feed.close(player)
         account = null
@@ -258,6 +261,7 @@ class PlayerActivity : Activity() {
 
     private fun begin(item: Playable, start: Long) {
         startAt = start
+        app.monitor.begin(name(item), account?.name.orEmpty(), PlayQueue.isLive)
         announce(item)
         if (paused) full()
         if (pause == 0L) open(item, item.url, start) else handler.postAtTime({ open(item, item.url, start) }, RETRY, SystemClock.uptimeMillis() + pause)
@@ -309,7 +313,11 @@ class PlayerActivity : Activity() {
         }, RETRY, SystemClock.uptimeMillis() + delay)
     }
 
+    private fun name(item: Playable?) = listOf(item?.title.orEmpty(), item?.episode.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
+
     private val listener = object : Player.Listener {
+        override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) { if (reason == Player.DISCONTINUITY_REASON_SEEK) app.monitor.seeking() }
+
         override fun onRenderedFirstFrame() = seeker.frameSeen()
 
         override fun onPlayerError(error: PlaybackException) {
@@ -317,9 +325,13 @@ class PlayerActivity : Activity() {
             val http = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
             Log.i("SzybkaTV", "Błąd: ${current?.title}: ${error.errorCodeName}${if (http != null) " HTTP $http" else ""}, próba ${retries + 1}, po ${SystemClock.elapsedRealtime() - since} ms")
             val item = current
-            app.errors.add(Errors.Area.PLAY, reason(error), error, account?.name.orEmpty(), listOf(item?.title.orEmpty(), item?.episode.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "),
-                ms = SystemClock.elapsedRealtime() - (if (since > 0) since else playingFrom.takeIf { it > 0 } ?: SystemClock.elapsedRealtime()), attempt = retries + 1,
-                code = "kod: ${error.errorCodeName} (${error.errorCode})" + if (http != null) ", HTTP $http" else "", more = if (started) "obraz już był" else "przed obrazem")
+            // Everything is remembered now, because the verdict may come only after the next attempt has started.
+            val from = account?.name.orEmpty(); val at = System.currentTimeMillis(); val attempt = retries + 1; val picture = started; val why = reason(error); val steps = app.meter.steps.text()
+            val ms = SystemClock.elapsedRealtime() - (if (since > 0) since else playingFrom.takeIf { it > 0 } ?: SystemClock.elapsedRealtime())
+            app.monitor.failed(error) { v ->
+                app.errors.add(Errors.Area.PLAY, why, error, from, name(item), ms = ms, attempt = attempt,
+                    code = "kod: ${error.errorCodeName} (${error.errorCode})" + if (http != null) ", HTTP $http" else "", more = if (picture) "obraz już był" else "przed obrazem", at = at, verdict = v, steps = steps)
+            }
             if (!app.vpn.connected) return ui.say(blocked())
             handle(error, http)
         }
@@ -346,6 +358,7 @@ class PlayerActivity : Activity() {
                 notice = ""
                 handler.removeCallbacks(slow)
                 started = true
+                app.monitor.ready()
                 if (since > 0) { Log.i("SzybkaTV", "Start obrazu po ${SystemClock.elapsedRealtime() - since} ms"); since = 0 }
                 if (counted) markPlayed()
             }
@@ -375,6 +388,7 @@ class PlayerActivity : Activity() {
     private val reconnects get() = if (account != null) 2 else 6
 
     private fun ended() {
+        app.monitor.say(Blame.SERVER, "Serwer zakończył nadawanie tego kanału.")
         if (retries < reconnects) { retries++; reopen(1000) }
         else if (account != null && !checked) askAccount(null) { ended() }
         else { app.errors.add(Errors.Area.PLAY, "Kanał przestał nadawać", account = account?.name.orEmpty(), title = current?.title.orEmpty()); if (!nextSource()) ui.say("Kanał przestał nadawać.") }
@@ -402,6 +416,7 @@ class PlayerActivity : Activity() {
 
     /** Other sources of the same account would refuse too, so nothing more is tried automatically. */
     private fun busy() {
+        app.monitor.say(Blame.ACCOUNT, "Konto jest używane gdzie indziej.")
         app.errors.add(Errors.Area.PLAY, "Konto jest używane gdzie indziej", account = account?.name.orEmpty(), title = current?.title.orEmpty())
         feed.close(player)
         handler.removeCallbacksAndMessages(RETRY)
@@ -626,6 +641,7 @@ class PlayerActivity : Activity() {
         override fun run() {
             draw(); nextCard()
             val p = player
+            if (p != null) app.monitor.tick(p.playWhenReady && p.playbackState != Player.STATE_READY && (PlayQueue.isLive || p.playbackState != Player.STATE_ENDED))
             val waits = PlayQueue.isLive && p != null && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING
             if (stall.tick(waits, SystemClock.elapsedRealtime()) && spareSource != null) nextSource()
             handler.postDelayed(this, 500)

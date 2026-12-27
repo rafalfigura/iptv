@@ -43,6 +43,10 @@ and loads it back. The file never contains accounts, addresses or keys.
 "Historia błędów" in Settings under "O aplikacji" lists recent errors with technical details. Addresses, logins,
 passwords, keys and IP numbers are removed before anything is stored.
 
+"Analiza odtwarzania" under "Odtwarzanie i napisy" lists what was played, every break in it and whose fault it was.
+When the stream goes silent, the app asks servers other than the account's (Surfshark and TMDB) whether the internet works.
+"Sprawdź teraz" checks the home network, Surfshark, the internet and the account server one after another.
+
 ## Updates
 
 Once a day the app checks the releases of this repository and installs a new version after the viewer's OK.

@@ -35,7 +35,7 @@ class Account(val active: Int, val max: Int, val status: String = "", /** Expiry
  * The only place the player gets connections from. Watches the sockets themselves: a new stream
  * may open its own only when the previous one's sockets are closed and the account is within its limit.
  */
-class Line(private val client: () -> OkHttpClient) {
+class Line(/** Measures what goes through these connections. */ private val meter: Meter? = null, private val client: () -> OkHttpClient) {
     private val lock = Any()
     private var current: Stream? = null
     /** When the account's stream was last closed ([System.nanoTime]); the server may notice it with a delay. */
@@ -52,7 +52,7 @@ class Line(private val client: () -> OkHttpClient) {
 
     inner class Stream internal constructor(private val host: String?, private val limit: Int) : Call.Factory {
         private val sockets = ArrayList<Socket>()
-        private var closed = false
+        @Volatile private var closed = false
         private var used = false
         private var base: OkHttpClient? = null
         private var own: OkHttpClient? = null
@@ -64,7 +64,8 @@ class Line(private val client: () -> OkHttpClient) {
                 own = now.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
                     .socketFactory(Sockets(now))
                     // The account keeps no idle connections, because they would use up its limit.
-                    .connectionPool(if (host == null) ConnectionPool() else ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
+                    .connectionPool(if (host == null) ConnectionPool() else ConnectionPool(0, 1, TimeUnit.SECONDS))
+                    .apply { meter?.let { m -> eventListener(m.steps).addInterceptor(m.interceptor { closed }) } }.build()
             }
             own!!.newCall(request)
         }

@@ -182,7 +182,7 @@ class PhonePage(private val app: App, private val tv: Tv) : PhoneServer.Site {
         return "<div data-still></div>" + tabs(listOf(Triple("/errors?a=-1", "wszystkie", area == null)) + Errors.Area.entries.map { Triple("/errors?a=${it.ordinal}", it.label, it == area) }) +
             "<p class=note>Ostatnie ${Errors.DAYS} dni, najwyżej ${Errors.MAX} wpisów. Bez adresów, loginów i haseł.</p>" + (if (all.isEmpty()) "<p class=note>Nie ma tu żadnych błędów.</p>" else
             "<div class=buttons><button type=button data-copy>Kopiuj</button></div><textarea id=all class=away readonly tabindex=-1 aria-hidden=true>\n${esc(Errors.text(all))}</textarea><a class=row href=/${Errors.FILE} download><span>Pobierz całą historię</span></a>" +
-            all.joinToString("") { e -> "<details class=card id=e${e.id}><summary><small>${esc(listOf(e.whenText(), e.area.label, e.about()).filter { it.isNotEmpty() }.joinToString("  ·  "))}</small>${esc(e.text)}</summary><pre>${esc(e.detail)}</pre></details>" } +
+            all.joinToString("") { e -> "<details class=card id=e${e.id}><summary><small>${esc(listOf(e.whenText(), e.area.label, e.about()).filter { it.isNotEmpty() }.joinToString("  ·  "))}</small>${esc(e.text)}</summary><pre>${esc(e.more())}</pre></details>" } +
             "${f.open("/errors", "data-ask=\"Wyczyścić całą historię błędów?\"", "do" to "clear")}<button class=row>Wyczyść historię</button></form>")
     }
 

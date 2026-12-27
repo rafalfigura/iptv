@@ -52,6 +52,23 @@ object Dialogs {
         }
     }
 
+    /** A text of any length: up and down scroll it, and nothing is cut. The title goes into the text, because the system cuts long titles. */
+    fun long(a: Activity, title: String, text: String): AlertDialog {
+        val scroll = android.widget.ScrollView(a).apply {
+            isFocusable = true
+            isScrollbarFadingEnabled = false
+            addView(a.column().apply {
+                setPadding(a.dp(24), a.dp(18), a.dp(24), a.dp(12))
+                addView(a.label(title, 18f, bold = true, lines = 0), params(MATCH, WRAP, bottom = a.dp(10)))
+                addView(a.label(text, 14f, lines = 0), params(MATCH, WRAP))
+            })
+        }
+        return AlertDialog.Builder(a).setView(scroll).setPositiveButton("Zamknij", null).show().also {
+            it.window?.setLayout(a.resources.displayMetrics.widthPixels * 85 / 100, WRAP)
+            scroll.requestFocus()
+        }
+    }
+
     fun pick(a: Activity, title: String, options: Array<String>, current: Int, done: (Int) -> Unit) {
         AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(options, current) { d, i -> d.dismiss(); done(i) }.show()
     }
