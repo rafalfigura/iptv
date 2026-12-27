@@ -137,6 +137,7 @@ class Options(private val app: App) {
             head("Odtwarzanie"),
             switch("autoNext", "Następny odcinek", "włącza się sam", "nie włącza się", { s.autoNext }) { s.autoNext = it },
             switch("askResume", "Pytanie o wznowienie", "zawsze", "nigdy", { s.askResume }) { s.askResume = it },
+            Option("analysis", "Analiza odtwarzania", Option.Type.LINK, { "serwer czy internet" }, tvOnly = true),
             head("Dźwięk i napisy"),
             info("Język") { "polski, a gdy go nie ma, angielski" },
             choice("subtitleSize", "Rozmiar napisów", SIZES, { s.subtitleSize }) { s.subtitleSize = it },

@@ -8,6 +8,8 @@ A fast, lightweight IPTV player for Android TV, split into Live TV, Movies and S
 - Search also looks through the TV guide, up to a week ahead: a broadcast shows its channel, day and hour and has its own icon.
 - While a channel is playing, right on the remote opens the list of channels with what is on now.
 - Left and right seek in a film: quick presses add up to one jump, and a held key glides and shows single frames of the passed places.
+- Films and episodes are downloaded up to 15 minutes ahead to the disk, over the same single connection, so a short break in the
+  network does not stop them. With less than about 1.1 GB free, and for HLS and live TV, playback goes straight from the server.
 - A held OK on an episode shows its description, date and length, when the account or TMDB has them.
 - A future broadcast in the guide can have a reminder: a card two minutes before, also over other apps once the viewer allows it in Android.
 - Films and series opened before show at once from stored data; the server only corrects them.
@@ -43,6 +45,12 @@ and loads it back. The file never contains accounts, addresses or keys.
 
 "Historia błędów" in Settings under "O aplikacji" lists recent errors with technical details. Addresses, logins,
 passwords, keys and IP numbers are removed before anything is stored.
+
+"Analiza odtwarzania" under "Odtwarzanie i napisy" lists what was played, every break in it and whose fault it was.
+When the stream goes silent, the app asks servers other than the account's (Surfshark and TMDB) whether the internet works.
+"Sieć" in the player and the same screen in settings draw the last 30 minutes: response times, download speed and breaks,
+with every request and response below. This stays in memory only.
+"Sprawdź teraz" checks the home network, Surfshark, the internet and the account server one after another.
 
 ## Updates
 

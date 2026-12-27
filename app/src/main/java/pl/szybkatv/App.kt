@@ -22,7 +22,10 @@ import pl.szybkatv.data.Importer
 import pl.szybkatv.data.Infos
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Line
+import pl.szybkatv.data.Meter
+import pl.szybkatv.data.Monitor
 import pl.szybkatv.data.Net
+import pl.szybkatv.data.Probe
 import pl.szybkatv.data.Query
 import pl.szybkatv.data.Reminders
 import pl.szybkatv.data.Settings
@@ -48,7 +51,8 @@ class App : Application() {
     val reminders by lazy { Reminders(this) }
     val card by lazy { ReminderCard(this) }
     /** Player connections. */
-    val line = Line { vpn.client }
+    val meter = Meter()
+    val line = Line(meter) { vpn.client }
     lateinit var finder: Finder
     lateinit var tmdb: Tmdb
     lateinit var infos: Infos
@@ -57,6 +61,10 @@ class App : Application() {
     lateinit var episodes: DiskCache
     /** What went wrong lately. */
     val errors by lazy { Errors(this) }
+    /** Whether the internet works, regardless of the account. */
+    val probe by lazy { Probe(this) }
+    /** Breaks in playback and whose fault they were. */
+    val monitor by lazy { Monitor(this) }
     val updater by lazy { Updater(this) }
 
     private val main = Handler(Looper.getMainLooper())
@@ -135,6 +143,7 @@ class App : Application() {
         wikidata = Wikidata(DiskCache(File(cacheDir, "wikidata"), { 20_000_000L }))
         episodes = DiskCache(File(cacheDir, "episodes"), { 50_000_000L })
         images = Images(this, tmdb)
+        network.execute { pl.szybkatv.core.Ahead.sweep(File(cacheDir, pl.szybkatv.ui.Feed.DIR)) }
         retag()
         updater.start()
         RefreshJob.schedule(this)

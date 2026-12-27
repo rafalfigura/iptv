@@ -66,8 +66,8 @@ class ErrorsActivity : Activity() {
     }
 
     private fun details(e: Errors.Entry) {
-        AlertDialog.Builder(this).setTitle(e.text).setMessage(listOf(e.area.label + if (e.about().isEmpty()) "" else "  ·  ${e.about()}",
-            if (e.count > 1) "razy: ${e.count}\npierwszy: ${Errors.stamp(e.first)}\nostatni: ${Errors.stamp(e.last)}" else Errors.stamp(e.last), e.detail).joinToString("\n\n")).setPositiveButton("Zamknij", null).show()
+        Dialogs.long(this, e.text, listOf(e.area.label + if (e.about().isEmpty()) "" else "  ·  ${e.about()}",
+            if (e.count > 1) "razy: ${e.count}\npierwszy: ${Errors.stamp(e.first)}\nostatni: ${Errors.stamp(e.last)}" else Errors.stamp(e.last), e.more()).joinToString("\n\n"))
     }
 
     private val Adapter = object : BaseAdapter() {
@@ -78,13 +78,13 @@ class ErrorsActivity : Activity() {
             val v = convertView ?: column().apply {
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 addView(row().apply { addView(label(size = 12f, color = DIM), params(0, WRAP, 1f)); addView(label(size = 12f, color = DIM)) })
-                addView(label(size = 15f, lines = 1), params(MATCH, WRAP, top = dp(2)))
+                addView(label(size = 15f, lines = 2), params(MATCH, WRAP, top = dp(2)))
             }
             val e = all[position]
             val top = (v as ViewGroup).getChildAt(0) as ViewGroup
             (top.getChildAt(0) as TextView).text = listOf(e.area.label, e.about()).filter { it.isNotEmpty() }.joinToString("  ·  ")
             (top.getChildAt(1) as TextView).text = e.whenText()
-            (v.getChildAt(1) as TextView).text = e.text
+            (v.getChildAt(1) as TextView).text = e.text + e.blamed().let { if (it.isEmpty()) "" else "  Winny: $it" }
             return v
         }
     }
