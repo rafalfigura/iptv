@@ -243,7 +243,7 @@
     <string name="did_not_come">did not come</string>
     <string name="step_server">"server: "</string>
     <string name="step_redirected">"\nthe server redirected the request"</string>
-    <string name="mon_stood">The picture stood still for %1$s</string>
+    <string name="mon_stood">The picture froze for %1$s</string>
     <string name="mon_error_before">Error before the picture appeared</string>
     <string name="mon_start_waited">The start waited %1$s for data</string>
     <string name="mon_silent">No data for %1$s; the picture kept playing from the buffer</string>
@@ -254,7 +254,7 @@
     <string name="mon_length">%1$s, started after %2$s s</string>
     <string name="mon_no_breaks">no breaks</string>
     <string name="mon_breaks">breaks: %1$s</string>
-    <string name="mon_stood_low">picture stood still for %1$s</string>
+    <string name="mon_stood_low">picture froze for %1$s</string>
     <string name="mon_channel">TV channel</string>
     <string name="mon_film">movie or episode</string>
     <string name="mon_speed">"\naverage download speed: %1$s Mbps"</string>
@@ -746,8 +746,8 @@
     <string name="playing_now">playing now</string>
     <string name="next_in">Next episode in %1$s s</string>
     <string name="play_now">Play now</string>
-    <string name="no_seeking">This stream cannot be rewound</string>
-    <string name="no_seeking_dot">This stream cannot be rewound.</string>
+    <string name="no_seeking">You cannot skip forward or back in this stream</string>
+    <string name="no_seeking_dot">You cannot skip forward or back in this stream.</string>
     <string name="vpn_checking">Checking Surfshark…</string>
     <string name="vpn_not_surfshark">A VPN is on, but it is not Surfshark.\nPlayback is blocked.</string>
     <string name="vpn_remove_other">Remove other VPN apps.</string>
