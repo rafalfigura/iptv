@@ -36,6 +36,7 @@ import java.time.Duration
 /** The viewer's pause survives a VPN break, errors and leaving for a moment, and the next episode does not start by itself when nobody is watching. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = App::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class PauseTest {
     /** A player without network and decoders: remembers only the state the screen asks about. */
     private class Fake {
