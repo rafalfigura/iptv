@@ -157,7 +157,6 @@ class SideMenuTest {
     @Test fun countsFollowHiddenCategoriesAndAccounts() {
         val db = app.db; val q = Home.query(app.settings)
         fun seen(k: Int) = db.categories(q.with(k)).map { "${it.name} ${it.count}" }
-        Home.warm(db, app.settings, q)
         assertEquals(13, seen(Query.ANY).size); assertEquals(6, seen(Kind.MOVIE).size); assertEquals(seen(Query.ANY).toSet(), listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES).flatMap(::seen).toSet())
         db.setHidden(db.categoryIds(Kind.MOVIE, "Komedie"), true); assertFalse("Komedie 9" in seen(Kind.MOVIE)); assertFalse("Komedie 9" in seen(Query.ANY)); assertEquals(6, db.categories(q.with(Kind.MOVIE), hidden = true).size)
         db.unhideAll(); assertTrue("Komedie 9" in seen(Kind.MOVIE))

@@ -51,13 +51,15 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
     private var rows = emptyList<Row>()
     private var query: Query? = null
     private var version = 0
-    private val pool = RecycledViewPool().apply { for (l in Look.entries) setMaxRecycledViews(l.ordinal * 2, 24) }
+    private val pool = RecycledViewPool().apply { for (l in Look.entries) { setMaxRecycledViews(l.ordinal * 2, 40); setMaxRecycledViews(l.ordinal * 2 + 1, 10) } }
     private val rowsAdapter = RowsAdapter()
     /** Tile width including the frame; the row sticks out 4 dp beyond the margin, so that covers line up with the title. */
     private fun width(look: Look) = (resources.displayMetrics.widthPixels - context.dp(52)) / look.columns
 
     init {
-        layoutManager = Vertical(activity)
+        layoutManager = Vertical(activity) { lean }
+        // Whole rows wait for a change of the type back; making their tiles anew is the slowest part of it.
+        for (l in Look.entries) recycledViewPool.setMaxRecycledViews(l.ordinal, 12)
         adapter = rowsAdapter
         itemAnimator = null
         setHasFixedSize(true)
@@ -73,11 +75,23 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
         query = q
         if (keep) {
             val old = rows.associateBy { it.id }
-            for (r in list) old[r.id]?.let { o -> r.focus = o.focus; r.scroll = o.scroll; if (same && r.category != null) { r.items = o.items; r.now = o.now; r.asked = o.items != null } }
+            for (r in list) old[r.id]?.let { o -> r.focus = o.focus; r.scroll = o.scroll; if (same && r.category != null && r.items == null) { r.items = o.items; r.now = o.now; r.asked = o.items != null } }
         }
+        if (!keep) lean = true
         rebuild(keep) { rows = list; rowsAdapter.notifyDataSetChanged() }
-        if (!keep) scrollToPosition(0)
+        if (!keep) { scrollToPosition(0); post { post { if (lean) { lean = false; requestLayout() } } } }
     }
+
+    /** Another type has just been chosen: the first frame lays out only the rows on screen, and the reserve comes right after it. */
+    private var lean = false
+
+    /** Pictures of the first tiles of a home screen that is not shown yet. */
+    fun preload(list: List<Row>) = app.images.preload(list.filter { it.look != null }.take(4).flatMap { r ->
+        val look = r.look!!
+        val tile = samples.getOrPut(look) { Tile(app, context, look, width(look)) }
+        r.items.orEmpty().take(look.columns).map(tile::art)
+    })
+    private val samples = HashMap<Look, Tile>()
 
     /** Other rows are about to come, so those still waiting in the queue are not read any more. */
     fun drop() { version++ }
@@ -230,24 +244,26 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
         val v = version
         app.read {
             if (v != version) return@read
-            val ids = app.db.ids(Query(c.kind, c.id, q.regions, q.minQuality, q.sort, q.adult), Home.ROW)
-            val items = app.db.itemsInOrder(ids.toList())
-            val now = if (c.kind == Kind.LIVE) app.guide.now(items.map { it.key }) else emptyMap()
-            app.ui { if (v == version) { val before = r.shown; r.items = items; r.now = now; if (before == items.size) refresh(r) else rebuild(true) { rowsAdapter.notifyItemChanged(rows.indexOf(r)) } } }
+            val got = Home.content(app.db, app.guide, q, c)
+            app.ui { if (v == version) { val before = r.shown; r.items = got.items; r.now = got.now
+                if (before == got.items.size) refresh(r) else if (holders.any { it.row === r }) rebuild(true) { rowsAdapter.notifyItemChanged(rows.indexOf(r)) } } }
         }
     }
+
+    /** The next rows get their content before they come on screen. */
+    private fun loadAfter(position: Int) { for (n in position + 1..minOf(position + 2, rows.lastIndex)) load(rows[n]) }
 
     /** After adding to favourites it is enough to replace one item. */
     fun replace(item: Item) { for (r in rows) r.items = r.items?.map { if (it.id == item.id) item else it }?.also { l -> if (item in l) post { refresh(r) } } }
 
-    private class Vertical(context: Context) : LinearLayoutManager(context) {
+    private class Vertical(context: Context, private val lean: () -> Boolean) : LinearLayoutManager(context) {
         /** A whole row with its title and a piece of the next one are always visible. */
         override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
             val d = child.resources.displayMetrics.density
             rect.set(0, 0, child.width, child.height + (28 * d).toInt())
             return super.requestChildRectangleOnScreen(parent, child, rect, immediate, focusedChildVisible)
         }
-        override fun calculateExtraLayoutSpace(state: State, extra: IntArray) { extra[0] = height / 3; extra[1] = height / 2 }
+        override fun calculateExtraLayoutSpace(state: State, extra: IntArray) { if (lean()) { extra[0] = 0; extra[1] = 0 } else { extra[0] = height / 3; extra[1] = height / 2 } }
     }
 
     private inner class RowsAdapter : Adapter<ViewHolder>() {
@@ -260,7 +276,7 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
                 layoutParams = LayoutParams(MATCH, WRAP); setPadding(context.dp(30), context.dp(10), 0, 0)
                 (getChildAt(1).layoutParams as android.widget.LinearLayout.LayoutParams).leftMargin = context.dp(8)
             }) {} else Holder(Look.entries[type])
-        override fun onBindViewHolder(h: ViewHolder, position: Int) { (h as? Holder)?.bind(rows[position]) }
+        override fun onBindViewHolder(h: ViewHolder, position: Int) { (h as? Holder)?.bind(rows[position]); if (!lean) loadAfter(position) }
         override fun onViewRecycled(h: ViewHolder) { (h as? Holder)?.save() }
         override fun onViewDetachedFromWindow(h: ViewHolder) { (h as? Holder)?.save() }
     }

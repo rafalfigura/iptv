@@ -183,23 +183,32 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     /** Call after committing a transaction that changed the groups. */
     fun regrouped() { synchronized(this) { groupsAt++; cached = null }; recount() }
     private var groupsAt = 0
+    /** Grows when a playlist or the merging of versions changes, but not with favourites or progress. */
+    val edition get() = synchronized(this) { groupsAt }
 
     /** Answers that need the whole playlist, such as the number of items in every category. They stay until the playlist or hidden categories change. */
     private val counted = HashMap<List<Any>, Any>()
     private var countedAt = 0
+    private val counting = java.util.concurrent.ConcurrentHashMap<List<Any>, Any>()
     private fun recount() { synchronized(this) { countedAt++; counted.clear() } }
     @Suppress("UNCHECKED_CAST")
     private fun <T : Any> counted(vararg key: Any, read: () -> T): T {
         val k = key.asList()
-        val at = synchronized(this) { counted[k]?.let { return it as T }; countedAt }
-        // Counted while the playlist was changing, it is good for this one answer only, as with the groups.
-        return read().also { synchronized(this) { if (at == countedAt) { if (counted.size >= 60) counted.clear(); counted[k] = it } } }
+        synchronized(this) { counted[k]?.let { return it as T } }
+        // Whoever asks while the same thing is being counted in the background waits for that answer instead of counting it again.
+        return synchronized(counting.getOrPut(k) { Any() }) {
+            val at = synchronized(this) { counted[k]?.let { return it as T }; countedAt }
+            // Counted while the playlist was changing, it is good for this one answer only, as with the groups.
+            read().also { synchronized(this) { if (at == countedAt) { if (counted.size >= 60) { counted.clear(); counting.clear() }; counted[k] = it } } }
+        }
     }
     /** Everything in the query and the settings that decides which items are visible. */
     private fun sieve(q: Query) = listOf(q.regions, q.minQuality, q.adult, off(), strict())
 
     /** Versions from all accounts, switched off ones too, because progress and favourites are shared with them. For playing and showing use [versions]. */
-    fun groups(): Groups { cached?.let { return it }; val at = synchronized(this) { groupsAt }; return read(at) }
+    fun groups(): Groups = cached ?: synchronized(grouping) { cached ?: read(edition) }
+    /** Two threads that need the groups at the same time read them once. */
+    private val grouping = Any()
     /** Groups read while they were being changed are good for this one answer, but not for keeping. */
     private fun read(at: Int): Groups = readableDatabase.rawQuery("SELECT item,n FROM version ORDER BY n,rank", null).use { c ->
         val items = LongArray(c.count); val group = LongArray(items.size)
@@ -516,16 +525,26 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     private val unwatched = " AND NOT EXISTS(SELECT 1 FROM state s WHERE s.key=i.key AND (s.played>0 OR s.seen=1))"
 
     /** Candidates for a random pick: preferably with a poster and a rating of 6 or more, and when there are none, ever wider. */
-    fun unwatched(kind: Int, f: Query): LongArray {
-        for (extra in listOf(" AND i.logo<>'' AND i.rating>=6", " AND i.logo<>''", "")) {
-            val args = ArrayList<String>()
-            val ids = readableDatabase.rawQuery(
-                "SELECT i.id FROM item i WHERE i.kind=$kind" + filters(f, args) + extra + unwatched, args.toTypedArray()
-            ).use { c -> LongArray(c.count) { c.moveToNext(); c.getLong(0) } }
-            val new = withoutSeen(groups().merged(ids))
-            if (new.isNotEmpty()) return new
-        }
-        return LongArray(0)
+    fun unwatched(kind: Int, f: Query): LongArray = WIDER.firstNotNullOfOrNull { unwatched(kind, f, it).takeIf { l -> l.isNotEmpty() } } ?: LongArray(0)
+
+    private fun unwatched(kind: Int, f: Query, extra: String): LongArray {
+        val args = ArrayList<String>()
+        val ids = readableDatabase.rawQuery(
+            "SELECT i.id FROM item i WHERE i.kind=$kind" + filters(f, args) + extra + unwatched, args.toTypedArray()
+        ).use { c -> LongArray(c.count) { c.moveToNext(); c.getLong(0) } }
+        return withoutSeen(groups().merged(ids))
+    }
+
+    /**
+     * The same for a single pick, other than [without]: from a few categories drawn by their size, because reading a quarter of a million items
+     * for one of them took seconds. Only when they have nothing is the whole playlist read.
+     */
+    fun draw(kind: Int, f: Query, without: Long?): LongArray {
+        val all = categories(f.with(kind)).filter { it.count > 0 }
+        if (all.isEmpty()) return LongArray(0)
+        val some = all.sortedByDescending { Math.log(1 - Math.random()) / it.count }.take(DRAWN)
+        for (extra in WIDER) for (c in some) unwatched(kind, f, " AND i.cat=${c.id}$extra").filter { it != without }.let { if (it.isNotEmpty()) return it.toLongArray() }
+        return if (all.size <= DRAWN) LongArray(0) else unwatched(kind, f)
     }
 
     /** From the most watched categories; without history the best rated among the newest. */
@@ -571,7 +590,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         val all = categories(q, hidden)
         fun mixed(l: List<Category>) = RowOrder.mix(l.groupBy { it.kind }.toSortedMap().values.toList())
         return when (mode) {
-            RowOrder.NAME -> { val c = java.text.Collator.getInstance(Texts.locale); all.sortedWith { a, b -> c.compare(a.name, b.name) } }
+            RowOrder.NAME -> { val c = java.text.Collator.getInstance(Texts.locale); all.map { c.getCollationKey(it.name) to it }.sortedBy { it.first }.map { it.second } }
             RowOrder.LIST -> mixed(all)
             RowOrder.NEWEST -> {
                 val at = counted("newest", q.kind) {
@@ -788,6 +807,10 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     }
 
     companion object {
+        /** Conditions for a random pick, from the narrowest. */
+        private val WIDER = listOf(" AND i.logo<>'' AND i.rating>=6", " AND i.logo<>''", "")
+        private const val DRAWN = 6
+
         val SCHEMA = listOf(
             "CREATE TABLE source(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,xtream INTEGER NOT NULL,url TEXT NOT NULL,user TEXT NOT NULL,pass TEXT NOT NULL,ua TEXT NOT NULL,updated INTEGER NOT NULL DEFAULT 0)",
             "CREATE TABLE category(id INTEGER PRIMARY KEY,source INTEGER NOT NULL,kind INTEGER NOT NULL,raw TEXT NOT NULL,name TEXT NOT NULL,adult INTEGER NOT NULL,hidden INTEGER NOT NULL)",

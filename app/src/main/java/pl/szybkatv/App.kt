@@ -54,6 +54,8 @@ class App : Application() {
     val meter = Meter()
     val line = Line(meter) { vpn.client }
     lateinit var finder: Finder
+    /** Home screens ready to be shown; they outlive the screen itself. */
+    val shelf = pl.szybkatv.data.Shelf()
     lateinit var tmdb: Tmdb
     lateinit var infos: Infos
     lateinit var wikidata: Wikidata
@@ -73,11 +75,13 @@ class App : Application() {
     /** Writes: they may wait for an import to finish, so they have their own thread. */
     private val writes = Executors.newSingleThreadExecutor()
     private val network = Executors.newFixedThreadPool(3)
-    /** Search has its own thread so that it does not wait for the home screen rows. */
+    /** Prepares what may be needed in a moment, such as the home screens of the other types. */
+    private val aheads = Executors.newSingleThreadExecutor()
     /** Questions somebody is waiting for on the screen; pictures and descriptions must not hold them up. */
     private val urgent = Executors.newFixedThreadPool(2)
     /** Checking accounts, which may wait long for a silent server. */
     private val checks = Executors.newSingleThreadExecutor()
+    /** Search has its own thread so that it does not wait for the home screen rows. */
     private val searches = Executors.newSingleThreadExecutor()
     private val imports = Executors.newSingleThreadExecutor()
     private val importing = AtomicInteger()
@@ -87,7 +91,7 @@ class App : Application() {
     /** Set by the visible screen; called on the main thread. */
     var onStatus: ((text: String, finished: Boolean) -> Unit)? = null
     /** Grows with every change in the database, so that screens know they need to refresh. */
-    var dataVersion = 0
+    @Volatile var dataVersion = 0
         private set
 
     /** Result of the last IPTV check; null while one is running. */
@@ -188,6 +192,7 @@ class App : Application() {
 
     fun ui(block: () -> Unit) { main.post(block) }
     fun read(block: () -> Unit) = reads.execute(guard(block))
+    fun ahead(block: () -> Unit) = aheads.execute(guard(block))
     fun search(block: () -> Unit) = searches.execute(guard(block))
     fun write(block: () -> Unit) = writes.execute(guard(block))
     fun soon(block: () -> Unit) = urgent.execute(guard(block))

@@ -184,6 +184,13 @@ class Images(private val context: Context, private val tmdb: Tmdb) {
         spare = new
     }
 
+    private val soon = HashSet<String>()
+
+    /** Pictures of screens one press away, after everything that is on this one. */
+    fun preload(list: List<Art>) {
+        for (a in list) if (memory.get(a.key) == null && soon.add(a.key)) want(ask(null, a, 6) { soon.remove(a.key) })
+    }
+
     /** A 16:9 thumbnail for the launcher rows, written to [to]. Call off the main thread. */
     fun still(i: pl.szybkatv.data.Item, to: File): Boolean {
         val w = 480; val h = 270

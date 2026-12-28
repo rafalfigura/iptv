@@ -10,18 +10,22 @@ import pl.szybkatv.tr
 /** A search result; [why] says why it matches when the name does not show it. */
 class Hit(val id: Long, val why: String, val foreign: Boolean = false, /** Only similar: there was a typo. */ val fuzzy: Boolean = false)
 
-/** Search over the whole database. Call off the main thread, always from the same thread. */
+/** Search over the whole database. Call off the main thread. */
 class Finder(private val db: Db) {
-    private var words: Dictionary? = null
-    private var version = -1
+    @Volatile private var words: Dictionary? = null
+    @Volatile private var edition = -1
+    /** Whether typos can be recognized already. */
+    val ready get() = words != null && edition == db.edition
 
-    /** Typo dictionary; must be rebuilt after every playlist change. */
-    fun prepare(dataVersion: Int) {
-        if (words != null && version == dataVersion) return
+    /** Typo dictionary, made again only after a change of a playlist. It takes long, so exact results do not wait for it. */
+    @Synchronized
+    fun prepare() {
+        if (ready) return
+        val now = db.edition
         val list = ArrayList<String>()
         db.readableDatabase.rawQuery("SELECT term FROM terms WHERE col='*' AND length(term)>2", null).use { c -> while (c.moveToNext()) list += c.getString(0) }
         words = Dictionary(list)
-        version = dataVersion
+        edition = now
     }
 
     private class Found(val id: Long, val outside: Boolean, val rating: Float, val rank: Int, val title: Int, val far: Int)
@@ -154,7 +158,7 @@ class Finder(private val db: Db) {
         return db.groups().merged(out.toLongArray()).toList()
     }
 
-    private companion object { const val FIRST = 300; /** With this many certain hits similar names would be just noise. */ const val ENOUGH = 3 }
+    companion object { private const val FIRST = 300; /** With this many certain hits similar names would be just noise. */ const val ENOUGH = 3 }
 }
 
 /** A title known from outside the playlist: names in various languages, year and type (-1 when unknown). */

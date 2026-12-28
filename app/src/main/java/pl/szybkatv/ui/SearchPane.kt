@@ -17,6 +17,7 @@ import pl.szybkatv.core.Kind
 import pl.szybkatv.core.People
 import pl.szybkatv.core.Seek
 import pl.szybkatv.data.Cast
+import pl.szybkatv.data.Finder
 import pl.szybkatv.data.Hit
 import pl.szybkatv.data.Info
 import pl.szybkatv.data.Item
@@ -171,12 +172,18 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
             app.search { try {
                 if (n != request) return@search
                 val t = SystemClock.elapsedRealtime()
-                app.finder.prepare(app.dataVersion)
-                val built = SystemClock.elapsedRealtime() - t
+                val typos = app.finder.ready
                 val found = if (who == null) app.finder.find(text, q) else qs.flatMap { app.finder.more(text, it, who) }
-                Log.i("SzybkaTV", "Szukanie: ${found.size} wyników w ${SystemClock.elapsedRealtime() - t - built} ms, słownik $built ms")
+                Log.i("SzybkaTV", "Szukanie: ${found.size} wyników w ${SystemClock.elapsedRealtime() - t} ms")
                 publish(n, found, fresh = true) { if (who != null) empty.text = tr(R.string.person_searching); empty.visible(who != null && found.isEmpty()) }
                 if (who != null) return@search
+                // Right after the start or a refresh of a playlist the dictionary of typos may not be there yet; only a query with hardly any results needs it.
+                if (!typos && found.count { !it.fuzzy } < Finder.ENOUGH) {
+                    app.finder.prepare()
+                    if (n != request) return@search
+                    val more = app.finder.find(text, q)
+                    if (more.map { it.id } != found.map { it.id }) publish(n, more) {}
+                }
                 val t2 = SystemClock.elapsedRealtime()
                 val more = app.finder.more(text, q)
                 Log.i("SzybkaTV", "Obsada: ${more.size} w ${SystemClock.elapsedRealtime() - t2} ms")

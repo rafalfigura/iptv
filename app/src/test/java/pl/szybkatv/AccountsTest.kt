@@ -60,7 +60,7 @@ class AccountsTest {
         for (i in listOf(first, onlyA)) { db.setFavourite(i.key, true); db.setWatch(i.key, true); db.markPlayed(i.key); db.saveProgress(i.key, 60_000, 600_000) }
         fun all() = listOf(q(), q(cat = Query.RECENT), q(cat = Query.FAVOURITES), q(cat = Query.WATCH), q(Kind.LIVE)).map { names(it) } + listOf(db.categories(q()).map { "${it.name} ${it.count}" }, db.allCategories(Kind.MOVIE).map { it.first.name })
         val before = all()
-        app.finder.prepare(1); fun found(t: String) = app.finder.find(t, q()).map { db.item(it.id)!!.source }
+        app.finder.prepare(); fun found(t: String) = app.finder.find(t, q()).map { db.item(it.id)!!.source }
         assertTrue(a in found("tylko a"))
 
         off(a, true)
@@ -94,7 +94,7 @@ class AccountsTest {
         assertTrue(names(q(Kind.MOVIE, regions = pl)).any { it.startsWith("Bez") })
         app.settings.setStrict(b, true); app.settings.regions = pl
         assertFalse(names(q(Kind.MOVIE, regions = pl)).any { it.startsWith("Bez") || it.startsWith("Fremd") }); assertTrue(names(q(Kind.MOVIE, regions = pl)).any { it.startsWith("Tylko B") })
-        app.finder.prepare(1); assertTrue(app.finder.find("jezyka", q(regions = pl)).isEmpty())
+        app.finder.prepare(); assertTrue(app.finder.find("jezyka", q(regions = pl)).isEmpty())
         assertTrue("bez wybranego języka nic nie znika", names(q(Kind.MOVIE)).any { it.startsWith("Bez") })
     }
 

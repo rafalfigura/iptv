@@ -20,6 +20,7 @@ import pl.szybkatv.core.TypeKey
 import pl.szybkatv.data.Home
 import pl.szybkatv.data.Item
 import pl.szybkatv.data.Query
+import pl.szybkatv.data.Shelf
 import pl.szybkatv.R
 import pl.szybkatv.tr
 
@@ -239,27 +240,51 @@ class MainActivity : Activity() {
         shownType = q.kind
         bar.types.select(q.kind); menu.types.select(q.kind)
         val n = ++request
-        app.read {
-            if (n != request) return@read
-            val home = Home.load(app.db, app.guide, app.settings, q)
-            val all = app.db.sources()
-            val sources = if (all.isEmpty()) 0 else if (all.all { app.settings.paused(it.id) }) -1 else all.size
-            app.ui { if (n == request && !isDestroyed) show(home, q, same, sources, light) }
+        handler.removeCallbacksAndMessages(SETTLE)
+        val ready = if (same) null else app.shelf.get(q, app.dataVersion)
+        if (ready == null) return app.read { if (n == request) { val r = ready(q); app.ui { if (n == request && !isDestroyed) show(r, same, light) } } }
+        show(ready, keep = false, light = false)
+        // It was read some time ago: programmes and marks may have changed since then. After a few quick changes only the last one checks that.
+        handler.postAtTime({
+            app.read {
+                if (n != request) return@read
+                val r = ready(q)
+                val equal = r.home.sign == ready.home.sign
+                app.ui { if (n == request && !isDestroyed) { if (equal) app.shelf.put(r) else show(r, keep = true, light = true) } }
+            }
+        }, SETTLE, SystemClock.uptimeMillis() + 400)
+    }
+
+    /** Reads the whole home screen of the type in [q]. Off the main thread. */
+    private fun ready(q: Query): Shelf.Ready {
+        val version = app.dataVersion
+        val home = Home.load(app.db, app.guide, app.settings, q)
+        val all = app.db.sources()
+        return Shelf.Ready(home, q, if (all.isEmpty()) 0 else if (all.all { app.settings.paused(it.id) }) -1 else all.size, version)
+    }
+
+    /** The other types get ready in the background, with the pictures of their first tiles. */
+    private fun preload(q: Query) {
+        for (k in listOf(Kind.MOVIE, Kind.SERIES, Kind.LIVE, Query.ANY)) if (k != q.kind) app.ahead {
+            val other = Home.query(app.settings).with(k)
+            if (isDestroyed || app.playing || app.shelf.get(other, app.dataVersion) != null) return@ahead
+            val r = ready(other)
+            app.shelf.put(r)
+            app.ui { if (!isDestroyed && r.version == app.dataVersion) rows.preload(list(r.home, other)) }
         }
     }
 
-    /** [sources]: how many accounts there are; -1 when all of them are switched off. */
-    private fun show(h: Home, q: Query, keep: Boolean, sources: Int, light: Boolean) {
-        val any = h.rows.any { it.category != null }
+    /** Rows of the home screen, without empty ones. */
+    private fun list(h: Home, q: Query): ArrayList<Row> {
         val ids = HashSet<String>()
         val list = ArrayList<Row>()
         val pins = app.settings.rowPins(q.kind)
-        if (any) for (e in h.rows) {
+        if (h.rows.any { it.category != null }) for (e in h.rows) {
             val c = e.category
             // The same category from two playlists has one key, but these are two rows.
             var id = if (c == null) e.key else "cat${e.key}"
             while (!ids.add(id)) id += "+"
-            if (c != null) { list += Row(id, "${e.name} (${c.count})", if (c.kind == Kind.LIVE) Look.CHANNEL else Look.POSTER, c, key = e.key, name = e.name); continue }
+            if (c != null) { list += Row(id, "${e.name} (${c.count})", if (c.kind == Kind.LIVE) Look.CHANNEL else Look.POSTER, c, h.tops[c.id]?.items, key = e.key, name = e.name).apply { h.tops[c.id]?.let { now = it.now } }; continue }
             when (e.key) {
                 "recent" -> if (h.recent.isNotEmpty()) list += Row(id, e.name, Look.RECENT, items = h.recent, notes = h.recent.map(Tile::progress), key = e.key).apply { now = h.now }
                 "fav" -> if (h.favourites.isNotEmpty()) list += Row(id, e.name, Look.RECENT, items = h.favourites, notes = h.favourites.map(Tile::progress), key = e.key).apply { now = h.now }
@@ -270,11 +295,19 @@ class MainActivity : Activity() {
         }
         if (q.kind == Kind.LIVE) list.firstOrNull { it.look == Look.CHANNEL }?.lead = 1
         for (r in list) r.pinned = r.key in pins
+        return list
+    }
+
+    private fun show(r: Shelf.Ready, keep: Boolean, light: Boolean) {
+        val h = r.home; val q = r.q; val sources = r.sources
+        app.shelf.put(r)
+        val any = h.rows.any { it.category != null }
+        val list = list(h, q)
         menu.show(list.toList(), q.kind)
         list += Row("end", "", null)
         val first = started > 0
         rows.show(list, q, keep, light)
-        if (any) app.search { Home.warm(app.db, app.settings, q) }
+        if (any) preload(q)
         empty.visible(!any)
         blank.visible(!any && sources <= 0)
         if (blank.isShown && (currentFocus == null || rows.hasFocus())) blank.requestFocus()
@@ -292,7 +325,7 @@ class MainActivity : Activity() {
                 if (currentFocus == null || currentFocus === bar.search) rows.focusFirst()
                 rows.post { Log.i("SzybkaTV", "Start widoczny po ${SystemClock.elapsedRealtime() - from} ms"); reportFullyDrawn() }
             }
-            app.search { app.finder.prepare(app.dataVersion) }
+            app.ahead { app.finder.prepare() }
             app.read { Log.i("SzybkaTV", "Ulubione w bazie: ${app.db.favourites()}, na ekranie: ${h.favourites.size}") }
         }
     }
@@ -367,4 +400,6 @@ class MainActivity : Activity() {
     }
 }
 
+/** The check of a home screen that was shown from memory. */
+private val SETTLE = Any()
 private val OK_KEYS = intArrayOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)

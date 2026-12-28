@@ -37,7 +37,7 @@ class BigSearchBench {
         Importer(context, db, { _, _ -> true }) {}.run(db.source(id)!!)
         println("import ${(System.nanoTime() - t) / 1_000_000} ms")
         val finder = Finder(db)
-        t = System.nanoTime(); finder.prepare(1); println("słownik ${(System.nanoTime() - t) / 1_000_000} ms")
+        t = System.nanoTime(); finder.prepare(); println("słownik ${(System.nanoTime() - t) / 1_000_000} ms")
         val q = Query(Query.ANY, Query.ALL, setOf("PL"), 0, 0, false)
         for (text in listOf("k", "ka", "eska", "eksa", "eska rock", "kamora", "kamroa", vocab[3], vocab[39_000], vocab[5] + " " + vocab[9], "zzzzqq")) {
             var hits = 0
