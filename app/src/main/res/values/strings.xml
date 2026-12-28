@@ -787,6 +787,9 @@
     <string name="loading">Loading</string>
     <string name="categories_none">There are no categories here yet.</string>
     <string name="menu_categories">Categories</string>
+    <string name="categories_tv">TV categories</string>
+    <string name="categories_movies">Movie categories</string>
+    <string name="categories_series">Series categories</string>
     <string name="save_and_load">Save and load</string>
     <string name="tag_tv">Short mark (up to %1$s characters), shown on tiles when there are several accounts</string>
     <string name="saving">Saving…</string>

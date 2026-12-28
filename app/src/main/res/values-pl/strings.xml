@@ -787,6 +787,9 @@
     <string name="loading">Wczytuję</string>
     <string name="categories_none">Nie ma tu jeszcze żadnych kategorii.</string>
     <string name="menu_categories">Kategorie</string>
+    <string name="categories_tv">Kategorie TV</string>
+    <string name="categories_movies">Kategorie filmów</string>
+    <string name="categories_series">Kategorie seriali</string>
     <string name="save_and_load">Zapisz i wczytaj</string>
     <string name="tag_tv">Skrót (do %1$s znaków), widoczny na kafelkach przy kilku kontach</string>
     <string name="saving">Zapisuję…</string>

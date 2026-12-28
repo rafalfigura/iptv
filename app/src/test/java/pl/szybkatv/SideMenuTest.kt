@@ -36,7 +36,7 @@ class SideMenuTest {
     private val bar get() = views(root).filterIsInstance<TopBar>().single()
     private val rows get() = views(root).filterIsInstance<RowsView>().single()
     private val list get() = views(menu).filterIsInstance<StableList>().single()
-    private val names get() = (0 until list.adapter.count).map { (list.adapter.getItem(it) as Row).name }
+    private val names get() = (0 until list.adapter.count).map { n -> list.adapter.getItem(n).let { (it as? Row)?.name ?: "# $it" } }
 
     @Before fun start() {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
@@ -78,7 +78,12 @@ class SideMenuTest {
         assertEquals(0, list.selectedItemPosition)
         val shown = Home.entries(app.db, app.settings, Home.query(app.settings)).map { it.name }
         assertTrue("$names", "Komedie" in names && "Na dziś" in names && "Seriale polskie" in names)
-        assertEquals("the same rows in the same order, without empty ones", shown.filter { it in names }, names)
+        assertEquals("the same rows, without empty ones", shown.filter { it in names }.sorted(), names.filter { "#" !in it }.sorted())
+        val tv = names.indexOf("# Kategorie TV"); val films = names.indexOf("# Kategorie filmów"); val series = names.indexOf("# Kategorie seriali")
+        assertTrue("the fixed rows stand above the categories: $names", names.indexOf("Na dziś") in 0 until tv)
+        assertEquals("in the order of the home screen", shown.filter { it in listOf("Informacje", "Sport", "Dla dzieci", "Muzyka") }, names.subList(tv + 1, films))
+        assertEquals(6, series - films - 1); assertEquals(3, names.size - series - 1)
+        assertFalse("a heading cannot be selected", list.adapter.isEnabled(tv))
         assertTrue("no numbers: $names", names.none { "(" in it || it.isBlank() })
         shot("menu-otwarte")
     }
@@ -95,6 +100,13 @@ class SideMenuTest {
         }
     }
 
+    /** Down goes over the headings. */
+    @Test fun arrowsSkipHeadings() {
+        openMenu(); val tv = names.indexOf("# Kategorie TV"); list.setSelection(tv - 1); settle(5)
+        press(KEYCODE_DPAD_DOWN); assertEquals(tv + 1, list.selectedItemPosition); press(KEYCODE_DPAD_UP); assertEquals(tv - 1, list.selectedItemPosition)
+        list.setSelection(names.indexOf("# Kategorie seriali") + 1); settle(5); shot("menu-seriale-w-wszystko")
+    }
+
     @Test fun lastRowIsWhollyVisible() {
         openMenu(); val n = names.size - 1; list.setSelection(n); settle(5); pick(n)
         assertEquals(names[n], place().first.substringBefore(" ("))
@@ -108,6 +120,7 @@ class SideMenuTest {
         films.requestFocus(); films.performClick(); settle(40)
         assertTrue(menu.isOpen); assertEquals(Kind.MOVIE, app.settings.type); assertSame("the selection stays on the type", films, focused())
         assertTrue("$names", "Komedie" in names && "Sport" !in names && "Seriale polskie" !in names)
+        assertEquals("one type needs one heading", listOf("# Kategorie"), names.filter { "#" in it }); assertTrue(names.indexOf("Na dziś") < names.indexOf("# Kategorie"))
         shot("menu-filmy")
         assertNull("OK on the selected type opens nothing", shadowOf(a).nextStartedActivity)
         films.performClick(); settle(); assertSame(list, focused()); assertNull(shadowOf(a).nextStartedActivity)
@@ -158,7 +171,7 @@ class SideMenuTest {
     @Test fun menuWithoutRowsStillChangesTheType() {
         app.db.sources().forEach { app.settings.setPaused(it.id, true) }; app.changed()
         a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle(30)
-        openMenu(); assertTrue(views(menu).any { it.isShown && (it as? TextView)?.text?.toString() == app.getString(R.string.menu_categories) }); assertTrue(names.isEmpty()); assertSame(menu.types.selected, focused())
+        openMenu(); assertTrue(names.isEmpty()); assertSame(menu.types.selected, focused())
         a.onBackPressed(); settle(); assertSame(bar.menu, focused())
     }
 }
