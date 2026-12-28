@@ -127,8 +127,8 @@ class I18nTest {
         for (l in listOf("", "pl")) {
             app.settings.language = l; app.speak()
             fun <A : Activity> look(c: Class<A>, name: String, id: Long = -1) = open(c, id).also { shot(it, name); if (l.isEmpty()) english(it); it.finish() }
-            val main = look(MainActivity::class.java, "main")
-            assertTrue("${texts(main)}", (if (l.isEmpty()) "No category" else "Bez kategorii") in texts(main).map { it.substringBefore(" (") })
+            look(MainActivity::class.java, "main")
+            val names = app.db.categories(Home.query(app.settings).with(Query.ANY)).map { it.name }; assertTrue("$names", (if (l.isEmpty()) "No category" else "Bez kategorii") in names)
             look(DetailActivity::class.java, "movie", film); look(DetailActivity::class.java, "series", show)
             look(GuideActivity::class.java, "guide"); look(CategoriesActivity::class.java, "categories"); look(OrderActivity::class.java, "rows"); look(SourcesActivity::class.java, "account")
             look(ErrorsActivity::class.java, "errors"); look(AnalysisActivity::class.java, "analysis")

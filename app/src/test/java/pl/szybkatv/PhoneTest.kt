@@ -267,7 +267,7 @@ class PhoneTest {
         fun load() { assertEquals(303, post("/config", "t" to token(), "v" to r.body, "b" to "/config").code); settle() }
         load(); assertTrue("Nie wiadomo na pewno" in get("/config").body); assertEquals(0, app.settings.minQuality)
         post("/config", "t" to token(), "do" to "pick", "p0" to "1", "p1" to "1"); settle(); assertTrue("tylko raz" in get("/config").body)
-        post("/config", "t" to token(), "do" to "pick", "p0" to "1", "p1" to "$two"); settle(); assertTrue("ukryte kategorie 3" in shadowOf(ShadowDialog.getLatestDialog() as AlertDialog).message.toString()); assertEquals("czeka na OK na telewizorze", 0, app.settings.minQuality)
+        post("/config", "t" to token(), "do" to "pick", "p0" to "1", "p1" to "$two"); settle(); assertTrue("ukryte kategorie: 3" in shadowOf(ShadowDialog.getLatestDialog() as AlertDialog).message.toString()); assertEquals("czeka na OK na telewizorze", 0, app.settings.minQuality)
         answer(true); assertEquals(2, app.settings.minQuality); assertEquals(listOf(3, 2), listOf(1L, two).map { db.hiddenKeys(it).size })
         assertTrue("Cofnij wczytanie" in get("/config").body); post("/config", "t" to token(), "do" to "undo"); settle(); answer(true); assertEquals(0, app.settings.minQuality); assertEquals(0, db.hiddenKeys(1).size)
         // Only this address takes a long body, and only from the phone that has been let in.

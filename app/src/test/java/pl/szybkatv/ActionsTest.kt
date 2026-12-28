@@ -109,8 +109,8 @@ class ActionsTest {
         fun menu(i: Item, more: (Item) -> Unit = { Play.menu(a, it) { changed++ } }): List<String> { more(i); settle(); return names() }
         val hide = { i: Item -> "Ukryj kategorię „${db.categoryOf(i.id)!!.name}”" }
         val film = one("Gwiezdna noc"); val show = one("Gwiezdna przystan"); val tv = one("Jedynka")
-        assertEquals(listOf("Odtwórz", "Szczegóły", "Dodaj do ulubionych", "Dodaj do obejrzenia", hide(film)), menu(film))
-        assertEquals(listOf("Odtwórz", "Szczegóły i odcinki", "Dodaj do ulubionych", "Dodaj do obejrzenia", hide(show)), menu(show))
+        assertEquals(listOf("Odtwórz", "Szczegóły", "Dodaj do ulubionych", "Dodaj do „Do obejrzenia”", hide(film)), menu(film))
+        assertEquals(listOf("Odtwórz", "Szczegóły i odcinki", "Dodaj do ulubionych", "Dodaj do „Do obejrzenia”", hide(show)), menu(show))
         choose("Szczegóły i odcinki"); started(a)!!.let { assertEquals(DetailActivity::class.java.name, it.component!!.className); assertEquals(show.id, it.getLongExtra("id", 0)) }
         assertEquals(listOf("Oglądaj", "Program TV", "Dodaj do ulubionych", "Program dnia", hide(tv)), menu(tv))
         val live = items().filter { it.kind == Kind.LIVE }.map { it.id }
@@ -118,7 +118,7 @@ class ActionsTest {
         assertEquals("the remote jumps through the same channels as after an ordinary OK", live, PlayQueue.channels!!.toList()); assertEquals(live.indexOf(tv.id), PlayQueue.index)
 
         db.saveProgress(film.key, 300_000, 6_000_000); db.markPlayed(film.key)
-        assertEquals(listOf("Wznów", "Szczegóły", "Dodaj do ulubionych", "Dodaj do obejrzenia", "Usuń z ostatnio odtwarzanych", hide(film)), menu(film))
+        assertEquals(listOf("Wznów", "Szczegóły", "Dodaj do ulubionych", "Dodaj do „Do obejrzenia”", "Usuń z ostatnio odtwarzanych", hide(film)), menu(film))
         var gone = 0
         assertEquals("once, and first on its own list", listOf("Usuń z ostatnio odtwarzanych", "Wznów"), menu(film) { i -> Play.menu(a, i, forgotten = { gone++ }) {} }.also { l -> assertEquals(1, l.count { "ostatnio" in it }) }.take(2))
         menu(film); choose("Usuń z ostatnio odtwarzanych"); settle()
@@ -156,8 +156,8 @@ class ActionsTest {
         while (started(a) != null) Unit
         inPanel(a)[1].performClick(); assertEquals(GuideActivity::class.java.name, started(a)!!.component!!.className)
         inPanel(a)[2].performClick(); settle(); assertTrue(text(), "Kabaret" in text()); dialog().dismiss()
-        assertEquals(listOf("Wznów", "Szczegóły", "Dodaj do ulubionych", "Dodaj do obejrzenia"), look("Gwiezdna noc", "wyszukiwarka-film"))
-        assertEquals(listOf("Odtwórz", "Szczegóły i odcinki", "Dodaj do ulubionych", "Dodaj do obejrzenia"), look("Gwiezdna przystan", "wyszukiwarka-serial"))
+        assertEquals(listOf("Wznów", "Szczegóły", "Dodaj do ulubionych", "Dodaj do „Do obejrzenia”"), look("Gwiezdna noc", "wyszukiwarka-film"))
+        assertEquals(listOf("Odtwórz", "Szczegóły i odcinki", "Dodaj do ulubionych", "Dodaj do „Do obejrzenia”"), look("Gwiezdna przystan", "wyszukiwarka-serial"))
         // The change shows at once and the selection stays on the button.
         focus(inPanel(a)[3]); inPanel(a)[3].performClick(); settle(20)
         assertEquals("Usuń z „Do obejrzenia”", "${inPanel(a)[3].text}"); assertSame(inPanel(a)[3], focused(a)); assertTrue(one("Gwiezdna przystan").watch)

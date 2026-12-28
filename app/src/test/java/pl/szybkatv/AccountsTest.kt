@@ -122,7 +122,7 @@ class AccountsTest {
         account("Obca", "Cos innego" to "PL | A", "Jeszcze" to "PL | B"); val to = account("Nowa", *lists, "Filmy nowe" to "PL | Nowy (2021)")
         val c = Config.parse(text); val targets = c.match(app)
         assertEquals(listOf(null, to), targets)
-        assertTrue(c.summary(app, targets).let { "język treści" in it && "Nowa: ukryte kategorie 2, teraz 0" in it })
+        assertTrue(c.summary(app, targets).let { "język treści" in it && "Nowa: ukryte kategorie: 2 (teraz 0)" in it })
         c.apply(app, targets)
         assertEquals(shown.toSet() + setOf("Filmy nowe", "Cos innego", "Jeszcze"), visible().toSet())
         assertEquals(listOf<Any?>(setOf("PL"), 2, false, 2, 12, 25, false, own, listOf("1:Filmy PL"), listOf("today")), listOf(s.regions, s.minQuality, s.autoNext, s.subtitleSize, s.listEvery, s.rowLimit, s.wikidata, s.rowOwn(Query.ANY), s.rowPins(Kind.MOVIE), s.rowsOff(Query.ANY)))
