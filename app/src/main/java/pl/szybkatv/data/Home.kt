@@ -48,7 +48,17 @@ class Home(
             )
         }
 
+        /** Counts in advance what the other types need, so that a change of the type reads only the rows on screen. */
+        fun warm(db: Db, settings: Settings, q: Query) {
+            for (k in listOf(Kind.LIVE, Kind.MOVIE, Kind.SERIES, Query.ANY)) {
+                entries(db, settings, q.with(k))
+                if (k != Kind.LIVE) db.addedIds(q.with(k), 30, ROW)
+                if (k == Kind.MOVIE || k == Kind.SERIES) today(db, settings, q, k)
+            }
+        }
+
         /** Item for today: once picked it stays until midnight; [redraw] picks another. */
+        @Synchronized
         fun today(db: Db, settings: Settings, q: Query, kind: Int, redraw: Boolean = false): Long? {
             val day = Daily.today()
             val old = settings.dailyKey(kind, day)?.let { db.idOf(it, kind, q) }

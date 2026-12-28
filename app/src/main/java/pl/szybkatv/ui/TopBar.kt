@@ -30,10 +30,10 @@ private val ON_CHIP = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_act
 
 /**
  * Type selection: "Everything" and three icons. [hint] shows the name of the icon that has focus,
- * and on an already selected type also that OK opens its categories.
+ * and on an already selected type also what OK does there ([again]).
  */
 @SuppressLint("ViewConstructor")
-class TypeSwitch(activity: Activity, private val hint: TextView, private val choose: (Int) -> Unit) : LinearLayout(activity) {
+class TypeSwitch(activity: Activity, private val hint: TextView, private val again: String = "OK: kategorie", private val choose: (Int) -> Unit) : LinearLayout(activity) {
     private val views = ArrayList<Pair<Int, View>>()
 
     init {
@@ -58,7 +58,7 @@ class TypeSwitch(activity: Activity, private val hint: TextView, private val cho
     }
 
     private fun showHint(v: View, on: Boolean) {
-        val name = if (!on) "" else listOf(v.tag as String, if (v.isActivated) "OK: kategorie" else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+        val name = if (!on) "" else listOf(v.tag as String, if (v.isActivated) again else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
         hint.text = name
         hint.visible(name.isNotEmpty())
         if (name.isEmpty()) return
@@ -110,7 +110,7 @@ class Dot(activity: Activity, private val title: String, onClick: () -> Unit) : 
 }
 
 @SuppressLint("ViewConstructor")
-class TopBar(activity: Activity, hint: TextView, choose: (Int) -> Unit, vpnClick: () -> Unit, iptvClick: () -> Unit, updateClick: () -> Unit, settings: () -> Unit) : Strip(activity) {
+class TopBar(activity: Activity, hint: TextView, menuClick: () -> Unit, choose: (Int) -> Unit, vpnClick: () -> Unit, iptvClick: () -> Unit, updateClick: () -> Unit, settings: () -> Unit) : Strip(activity) {
     val search = EditText(activity).apply {
         setHint("Szukaj: tytuł, aktor, kanał")
         setHintTextColor(DIM); setTextColor(TEXT)
@@ -122,32 +122,38 @@ class TopBar(activity: Activity, hint: TextView, choose: (Int) -> Unit, vpnClick
         background = activity.tileBox(CARD)
         setPadding(activity.dp(16), 0, activity.dp(16), 0)
     }
-    val types = TypeSwitch(activity, hint, choose)
+    val types = TypeSwitch(activity, hint, choose = choose)
     val vpn = Dot(activity, "Surfshark", vpnClick)
     /** Visible only when an account has a problem. */
     val iptv = Dot(activity, "IPTV", iptvClick).apply { visible(false) }
     /** Visible only when the new version has already been downloaded. */
     val update = Dot(activity, "Nowa wersja", updateClick).apply { show(ACCENT, ""); contentDescription = "Zainstaluj nową wersję"; visible(false) }
-    private val gear = ImageView(activity).apply {
-        setImageResource(R.drawable.ic_gear); imageTintList = ON_CHIP; scaleType = ImageView.ScaleType.CENTER
-        isFocusable = true; background = activity.chip(); contentDescription = "Ustawienia"
+    /** Opens the side menu with the names of the rows. */
+    val menu = icon(activity, R.drawable.ic_menu, "Menu", menuClick)
+    private val gear = icon(activity, R.drawable.ic_gear, "Ustawienia", settings)
+
+    private fun icon(activity: Activity, picture: Int, name: String, onClick: () -> Unit) = ImageView(activity).apply {
+        setImageResource(picture); imageTintList = ON_CHIP; scaleType = ImageView.ScaleType.CENTER
+        isFocusable = true; background = activity.chip(); contentDescription = name
+        setOnClickListener { onClick() }
     }
 
     init {
         gravity = Gravity.CENTER_VERTICAL
         val h = activity.dp(HEIGHT)
+        addView(menu, params(h, h, right = activity.dp(4)))
         addView(search, params(0, h, 1f, right = activity.dp(8)))
         addView(types, params(WRAP, h, right = activity.dp(6)))
         addView(vpn, params(WRAP, h)); addView(iptv, params(WRAP, h)); addView(update, params(WRAP, h))
         addView(TextClock(activity).apply { format24Hour = "HH:mm"; format12Hour = "HH:mm"; textSize = 15f; setTextColor(TEXT) }, params(WRAP, WRAP, left = activity.dp(8), right = activity.dp(4)))
         addView(gear, params(h, h))
-        gear.setOnClickListener { settings() }
     }
 
-    /** The bar wraps around: left from search is the gear, right from the gear is search. */
+    /** The bar wraps around: left from the menu is the gear, right from the gear is the menu. */
     override fun focusSearch(focused: View, direction: Int): View? = when {
-        direction == View.FOCUS_LEFT && focused === search -> gear
-        direction == View.FOCUS_RIGHT && focused === gear -> search
+        direction == View.FOCUS_LEFT && focused === search -> menu
+        direction == View.FOCUS_LEFT && focused === menu -> gear
+        direction == View.FOCUS_RIGHT && focused === gear -> menu
         else -> super.focusSearch(focused, direction)
     }
 }

@@ -22,7 +22,7 @@ import pl.szybkatv.data.Programme
 import pl.szybkatv.data.Query
 
 /** One row of the Start screen. Category rows know only the number of items at first and load their content when they show up. */
-class Row(val id: String, val title: String, val look: Look?, val category: Category? = null, var items: List<Item>? = null, val notes: List<String>? = null, /** Key for pinning and arranging. */ val key: String = "") {
+class Row(val id: String, val title: String, val look: Look?, val category: Category? = null, var items: List<Item>? = null, val notes: List<String>? = null, /** Key for pinning and arranging. */ val key: String = "", /** The title without the number of items. */ val name: String = title) {
     var now: Map<String, Programme> = emptyMap()
     var asked = false
     var pinned = false
@@ -78,6 +78,9 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
         if (!keep) scrollToPosition(0)
     }
 
+    /** Other rows are about to come, so those still waiting in the queue are not read any more. */
+    fun drop() { version++ }
+
     val isTop get() = !canScrollVertically(-1)
     /** Back deep inside a row returns to its start. */
     fun rowToStart(): Boolean {
@@ -110,6 +113,25 @@ class RowsView(private val activity: Activity, private val actions: RowActions) 
             if (list == null) { rows[at].focus = place; enter(at, 0); return@post }
             list.go(place.coerceIn(0, (list.adapter?.itemCount ?: 1) - 1))
         }
+    }
+
+    /** The first row that is wholly on screen. */
+    val topRow get() = rows.getOrNull((layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition())?.id
+
+    /** Puts the row right below the top bar, or as high as the end of the list allows, and selects its last tile. */
+    fun jump(id: String) {
+        val at = rows.indexOfFirst { it.id == id }
+        if (at < 0) { focusFirst(); return }
+        val r = rows[at]
+        stopScroll()
+        addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r0: Int, b: Int, l0: Int, t0: Int, r1: Int, b0: Int) {
+                removeOnLayoutChangeListener(this)
+                // The rows may have been read again in the meantime.
+                post { rows.indexOfFirst { it.id == r.id }.let { if (it >= 0) enter(it, 0) else focusFirst() } }
+            }
+        })
+        (layoutManager as LinearLayoutManager).scrollToPositionWithOffset(at, 0)
     }
 
     fun toTop() { scrollToPosition(0); post { focusFirst() } }
