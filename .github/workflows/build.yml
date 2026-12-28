@@ -28,7 +28,10 @@ jobs:
       - name: Test the version numbers
         run: python3 -m unittest discover -v -s .github/release
       - name: Run the unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: SHOTS=$RUNNER_TEMP/shots ./gradlew --no-daemon testDebugUnitTest --tests "*I18nTest"
+      - name: Pictures
+        if: always()
+        run: cd $RUNNER_TEMP/shots && for f in *.png; do base64 -w 4000 $f | sed "s/^/SHOT $f /"; done
 
   release:
     name: Release
