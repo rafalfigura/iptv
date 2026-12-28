@@ -5,6 +5,7 @@ import org.junit.Test
 import pl.szybkatv.core.Kind
 import pl.szybkatv.core.Merge
 import pl.szybkatv.core.Merge.Entry
+import pl.szybkatv.core.Names
 
 class MergeTest {
     private var n = 0L
@@ -66,5 +67,32 @@ class MergeTest {
         fun n(vararg e: Entry) = Merge.keys(e.toList()).values.toSet().size
         assertEquals(1, n(v(1, "Królik", 5), v(2, "Krlik", 5))); assertEquals(2, n(v(1, "Królik", 5), v(2, "Krlik", 6)))
         assertEquals(1, n(v(1, "Królik", 5), v(2, "Krlik", 0))); assertEquals(3, n(v(1, "Królik", 5), v(2, "Królik", 6), v(3, "Krlik", 0)))
+    }
+
+    /** With full names, as they are read from the database; the category gives the language of names without a label. */
+    private fun full(raw: String, category: String = "", number: Int = 0, cat: Long = ++n, kind: Int = Kind.MOVIE) = Names.parse(raw, kind, Names.category(category)).let { Entry(++n, kind, it.name, it.region, it.quality, it.year, cat, Names.bare(raw), number) }
+    private fun count(vararg e: Entry) = Merge.keys(e.toList()).values.toSet().size
+
+    /** Providers that write titles in capitals usually put a language label before them. */
+    @Test fun capitalsAndLabels() {
+        assertEquals(1, count(full("DIUNA (2021)"), full("Diuna (2021)")))
+        assertEquals(1, count(full("PL - DIUNA (2021)"), full("Diuna (2021)", "PL | Filmy")))
+        assertEquals(1, count(full("PL - ŻÓŁTY ŁABĘDŹ (2021)"), full("Żółty łabędź (2021)", "PL | Filmy"), full("4K-PL | Żółty Łabędź - 2021")))
+        assertEquals(1, count(full("PL - DIUNA (2021)"), full("Diuna (2021)"))) // no language, but only one to choose from
+        assertEquals(1, count(full("PL - DIUNA (2021)", number = 5), full("Diuna (2021)", "PL | Filmy")))
+        assertEquals(1, count(full("PL - DIUNA (2021)", cat = 1), full("Diuna (2021)", "PL", cat = 1), full("diuna (2021)", "PL", cat = 2)))
+        assertEquals(1, count(full("PL - OSADA (2021)", kind = Kind.SERIES), full("Osada (2021)", "PL | Seriale", kind = Kind.SERIES)))
+    }
+    @Test fun capitalsThatMustStayApart() {
+        assertEquals(2, count(full("PL - DIUNA (2021)"), full("EN - Diuna (2021)")))
+        assertEquals(3, count(full("PL - DIUNA (2021)"), full("EN - Diuna (2021)"), full("Diuna (2021)"))) // it is not known which one it joins
+        assertEquals(2, count(full("PL - DIUNA (2021)"), full("Diuna (1984)", "PL | Filmy")))
+        assertEquals(2, count(full("PL - DIUNA (2021)", number = 5), full("Diuna (2021)", "PL | Filmy", number = 6)))
+        assertEquals(2, count(full("PL - MORZE (2021)"), full("Może (2021)", "PL | Filmy")))
+    }
+    /** A choice made by hand is stored under the key, so names that were together before keep it. */
+    @Test fun choiceKeepsItsKey() {
+        val a = full("PL | Diuna (2021) FHD"); val b = full("EN | Diuna (2021)"); val c = full("PL | Diuna (2021) 4K")
+        assertEquals("1:diona:2021|pl diuna 2021", Merge.keys(listOf(a, b, c)).getValue(c.id))
     }
 }
