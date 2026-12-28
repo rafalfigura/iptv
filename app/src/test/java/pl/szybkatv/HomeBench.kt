@@ -54,6 +54,14 @@ class HomeBench {
         for (k in 0..2) for (i in db.itemsInOrder(db.ids(Query(k, Query.ALL, emptySet(), 0, 0, false), 40).toList())) { db.markPlayed(i.key); db.setFavourite(i.key, true); if (k > 0) db.setWatch(i.key, true) }
     }
 
+    /** Which way SQLite takes to the history and how long it takes. */
+    private fun explain(kind: String) = for (plus in listOf("", "+")) {
+        val w = plus + if (kind == "ANY") "i.kind IN (0,1,2)" else "i.kind=$kind"
+        val sql = "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND $w AND i.cat NOT IN (SELECT id FROM category WHERE adult=1) GROUP BY i.key ORDER BY s.played DESC LIMIT 60"
+        val plan = app.db.readableDatabase.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { c -> List(c.count) { c.moveToNext(); c.getString(3) } }
+        say("historia $w: %.1f ms, $plan".format(ms { app.db.readableDatabase.rawQuery(sql, null).use { it.count } }))
+    }
+
     @Test fun screen() {
         assumeTrue(System.getenv("BENCH") != null)
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
@@ -95,11 +103,12 @@ class HomeBench {
         change("filmy").let { say("pierwsza zmiana na filmy zaraz po starcie: wątek ekranu %.1f ms, do pełnych kafelków %.1f ms".format(it.second, it.third)) }
         repeat(200) { main.idleFor(Duration.ofMillis(30)); Thread.sleep(20) }
         val times = HashMap<String, ArrayList<Triple<Double, Double, Double>>>()
-        repeat(9) { for (n in listOf("seriale", "TV", "filmy", "wszystko")) { times.getOrPut(n) { ArrayList() } += change(n); repeat(20) { main.idleFor(Duration.ofMillis(30)); Thread.sleep(10) } } }
+        repeat(5) { for (n in listOf("seriale", "TV", "filmy", "wszystko")) { times.getOrPut(n) { ArrayList() } += change(n); repeat(20) { main.idleFor(Duration.ofMillis(30)); Thread.sleep(10) } } }
         for ((n, t) in times) say("zmiana na $n: klik %.1f ms, wątek ekranu %.1f ms, do pełnych kafelków %.1f ms".format(t.map { it.first }.middle(), t.map { it.second }.middle(), t.map { it.third }.middle()))
 
         val q = Home.query(app.settings)
-        for ((n, k) in names) { app.db.regrouped(); app.db.groups(); say("dane $n: liczone od nowa %.1f ms, potem %.1f ms".format(ms { Home.load(app.db, app.guide, app.settings, q.with(k)) }, List(9) { ms { Home.load(app.db, app.guide, app.settings, q.with(k)) } }.middle())) }
+        explain("ANY"); for (k in 0..2) explain("$k")
+        for ((n, k) in names) { app.db.regrouped(); app.db.groups(); say("dane $n: liczone od nowa %.1f ms, potem %.1f ms".format(ms { Home.load(app.db, app.guide, app.settings, q.with(k)) }, List(3) { ms { Home.load(app.db, app.guide, app.settings, q.with(k)) } }.middle())) }
         app.settings.setDailyKey(Kind.MOVIE, "x", "x")
         say("losowanie „Na dziś” %.1f ms".format(ms { Home.today(app.db, app.settings, q, Kind.MOVIE) }))
 
