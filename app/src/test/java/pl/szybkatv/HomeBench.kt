@@ -55,7 +55,7 @@ class HomeBench {
     }
 
     /** Which way SQLite takes to the history and how long it takes. */
-    private fun explain(kind: String) = for (plus in listOf("", "+")) {
+    private fun explain(kind: String) = listOf("", "+").forEach { plus ->
         val w = plus + if (kind == "ANY") "i.kind IN (0,1,2)" else "i.kind=$kind"
         val sql = "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND $w AND i.cat NOT IN (SELECT id FROM category WHERE adult=1) GROUP BY i.key ORDER BY s.played DESC LIMIT 60"
         val plan = app.db.readableDatabase.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { c -> List(c.count) { c.moveToNext(); c.getString(3) } }
