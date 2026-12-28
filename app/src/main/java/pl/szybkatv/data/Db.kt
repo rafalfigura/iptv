@@ -379,7 +379,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
 
     private fun awakeOnly(table: String) = off().let { if (it.isEmpty()) "" else " AND $table.source NOT IN (${it.joinToString(",")})" }
 
-    fun kinds(q: Query) = if (q.kind == Query.ANY) "i.kind IN (0,1,2)" else "i.kind=${q.kind}"
+    /**
+     * [few] as in [filters]. Without it some versions of SQLite go for every history entry through all films instead of straight to the one with its key,
+     * which took minutes on a big playlist.
+     */
+    fun kinds(q: Query, few: Boolean = false) = (if (few) "+" else "") + if (q.kind == Query.ANY) "i.kind IN (0,1,2)" else "i.kind=${q.kind}"
 
     /** Non-empty categories in playlist order; hidden ones only on request. */
     fun categories(q: Query, hidden: Boolean = false): List<Category> =
@@ -423,10 +427,10 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         val all = off().isNotEmpty()
         val sql = when {
             q.category == Query.FAVOURITES || q.category == Query.WATCH ->
-                "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.${if (q.category == Query.WATCH) "watch" else "fav"}>0 AND ${kinds(q)}" +
+                "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.${if (q.category == Query.WATCH) "watch" else "fav"}>0 AND ${kinds(q, few = true)}" +
                     (if (q.adult) "" else " AND i.cat NOT IN (SELECT id FROM category WHERE adult=1)") + " GROUP BY i.key ORDER BY s.${if (q.category == Query.WATCH) "watch" else "fav"} DESC,i.id"
             q.category == Query.RECENT ->
-                "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND ${kinds(q)}" +
+                "SELECT i.id FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND ${kinds(q, few = true)}" +
                     (if (q.adult) "" else " AND i.cat NOT IN (SELECT id FROM category WHERE adult=1)") + " GROUP BY i.key ORDER BY s.played DESC" + if (all) "" else " LIMIT ${wider(if (limit < 0) 100 else limit)}"
             else -> "SELECT i.id FROM item i WHERE ${kinds(q)}" +
                 (if (q.category >= 0) " AND i.cat=${q.category}" else "") + filters(q, args) + order(q.sort)
@@ -489,7 +493,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     /** Those of the channels with these keys that the viewer can see, as key and item. */
     fun channels(keys: Collection<String>, f: Query): List<Pair<String, Station>> = keys.chunked(400).flatMap { part ->
         val args = ArrayList(part)
-        readableDatabase.rawQuery("SELECT i.key,i.id,i.name,i.region,i.logo FROM item i WHERE i.key IN (${marks(part)}) AND i.kind=0" + filters(f, args, few = true), args.toTypedArray())
+        readableDatabase.rawQuery("SELECT i.key,i.id,i.name,i.region,i.logo FROM item i WHERE i.key IN (${marks(part)}) AND +i.kind=0" + filters(f, args, few = true), args.toTypedArray())
             .map { it.getString(0) to Station(it.getLong(1), it.getString(2), it.getString(3), it.getString(4)) }
     }
     class Station(val id: Long, val name: String, val region: String, val logo: String)
@@ -518,7 +522,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
     fun idOf(key: String, kind: Int, f: Query): Long? {
         val args = arrayListOf(key)
         return readableDatabase.rawQuery(
-            "SELECT i.id FROM item i WHERE i.key=? AND i.kind=$kind" + filters(f, args, few = true) + " LIMIT 1", args.toTypedArray()
+            "SELECT i.id FROM item i WHERE i.key=? AND +i.kind=$kind" + filters(f, args, few = true) + " LIMIT 1", args.toTypedArray()
         ).map { it.getLong(0) }.firstOrNull()
     }
 
@@ -544,7 +548,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
         if (all.isEmpty()) return LongArray(0)
         val some = all.sortedByDescending { Math.log(1 - Math.random()) / it.count }.take(DRAWN)
         for (extra in WIDER) for (c in some) unwatched(kind, f, " AND i.cat=${c.id}$extra").filter { it != without }.let { if (it.isNotEmpty()) return it.toLongArray() }
-        return if (all.size <= DRAWN) LongArray(0) else unwatched(kind, f)
+        return if (all.size <= DRAWN) LongArray(0) else unwatched(kind, f).filter { it != without }.toLongArray()
     }
 
     /** From the most watched categories; without history the best rated among the newest. */
@@ -553,7 +557,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "tv.db", null, 8) {
 
     private fun recommended(f: Query, without: List<Long>, limit: Int): List<Long> {
         val cats = readableDatabase.rawQuery(
-            "SELECT i.cat FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND i.kind IN (1,2)${awakeOnly("i")} " +
+            "SELECT i.cat FROM state s CROSS JOIN item i ON i.key=s.key WHERE s.played>0 AND +i.kind IN (1,2)${awakeOnly("i")} " +
                 "GROUP BY i.cat ORDER BY COUNT(*) DESC,MAX(s.played) DESC LIMIT 5", null
         ).map { it.getLong(0) }
         val skip = if (without.isEmpty()) "" else " AND i.id NOT IN (${without.joinToString(",")})"

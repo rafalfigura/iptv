@@ -98,13 +98,13 @@ class Finder(private val db: Db) {
 
     private fun rows(match: String, q: Query, inside: Boolean?, max: Int, text: Search.Text, into: MutableMap<Long, Found>): Int {
         val args = arrayListOf(match)
-        val where = db.filters(q, args, regions = false)
+        val where = db.filters(q, args, regions = false, few = true)
         val region = if (q.regions.isEmpty() || inside == null) "" else {
             args += q.regions
             " AND i.region ${if (inside) "" else "NOT "}IN ('','MULTI',${q.regions.joinToString(",") { "?" }})"
         }
         return db.readableDatabase.rawQuery(
-            "SELECT i.id,i.rating,fts.norm,i.region FROM fts CROSS JOIN item i ON i.id=fts.docid WHERE fts.norm MATCH ? AND ${db.kinds(q)}$where$region LIMIT $max",
+            "SELECT i.id,i.rating,fts.norm,i.region FROM fts CROSS JOIN item i ON i.id=fts.docid WHERE fts.norm MATCH ? AND ${db.kinds(q, few = true)}$where$region LIMIT $max",
             args.toTypedArray()
         ).use { c ->
             while (c.moveToNext()) {
@@ -125,7 +125,7 @@ class Finder(private val db: Db) {
         val args = arrayListOf("%$folded%")
         val where = db.filters(q, args, few = true)
         return db.readableDatabase.rawQuery(
-            "SELECT i.id,m.people FROM meta m CROSS JOIN item i ON i.key=m.key WHERE m.peoplefold LIKE ? AND ${db.kinds(q)}$where LIMIT 60", args.toTypedArray()
+            "SELECT i.id,m.people FROM meta m CROSS JOIN item i ON i.key=m.key WHERE m.peoplefold LIKE ? AND ${db.kinds(q, few = true)}$where LIMIT 60", args.toTypedArray()
         ).use { c ->
             val out = ArrayList<Pair<Long, String>>()
             while (c.moveToNext()) {
@@ -143,10 +143,10 @@ class Finder(private val db: Db) {
             val text = Search.Text(name)
             if (text.isEmpty) continue
             val args = arrayListOf("\"${text.folded}\"")
-            val where = db.filters(q, args)
+            val where = db.filters(q, args, few = true)
             db.readableDatabase.rawQuery(
-                "SELECT i.id,i.year,fts.norm FROM fts CROSS JOIN item i ON i.id=fts.docid WHERE fts.norm MATCH ? AND ${db.kinds(q)}$where" +
-                    (if (t.kind >= 0) " AND i.kind=${t.kind}" else " AND i.kind<>${Kind.LIVE}") + " LIMIT 50", args.toTypedArray()
+                "SELECT i.id,i.year,fts.norm FROM fts CROSS JOIN item i ON i.id=fts.docid WHERE fts.norm MATCH ? AND ${db.kinds(q, few = true)}$where" +
+                    (if (t.kind >= 0) " AND +i.kind=${t.kind}" else " AND +i.kind<>${Kind.LIVE}") + " LIMIT 50", args.toTypedArray()
             ).use { c ->
                 while (c.moveToNext()) {
                     val year = c.getInt(1)
