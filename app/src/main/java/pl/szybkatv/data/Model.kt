@@ -27,11 +27,12 @@ class Source(
 }
 
 class Category(
-    val id: Long, name: String, val count: Int, val kind: Int = -1,
+    val id: Long, private val stored: String, val count: Int, val kind: Int = -1,
     /** The provider's name, unchanged between refreshes. */ val raw: String = "",
     val hidden: Boolean = false, /** At least half of the items are Polish. */ val polish: Boolean = false,
 ) {
-    val name = if (name == Names.NO_CATEGORY) tr(R.string.no_category) else name
+    /** Asked for each time, because categories are kept in memory also after a change of the language. */
+    val name get() = if (stored == Names.NO_CATEGORY) tr(R.string.no_category) else stored
 }
 
 class Item(
