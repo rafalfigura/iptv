@@ -70,13 +70,14 @@ class HomeBench {
         fun wait(old: Any?): Pair<Double, Double> {
             var busy = 0.0
             val all = ms {
-                val end = System.nanoTime() + 60_000_000_000
+                val end = System.nanoTime() + 6_000_000_000
                 while (System.nanoTime() < end) {
                     busy += ms { main.idleFor(Duration.ofMillis(16)) }
                     val seen = views(rows).filterIsInstance<Tile>().filter { t -> val r = IntArray(2); t.getLocationInWindow(r); r[1] < 1080 && r[0] < 1920 }
                     if (list.get(rows) !== old && !rows.isLayoutRequested && seen.isNotEmpty() && seen.all { item.get(it) != null }) break
                     Thread.sleep(1)
                 }
+                if (System.nanoTime() >= end) say("NIEPEŁNE: " + views(rows).filterIsInstance<Tile>().filter { item.get(it) == null }.map { (it.tag as? Row)?.let { r -> "${r.name}/${r.items?.size}/${r.shown}" } }.distinct().take(5) + ", kafelków ${views(rows).filterIsInstance<Tile>().size}, rzędów ${(list.get(rows) as List<*>).size}, layout ${rows.isLayoutRequested}, nowe ${list.get(rows) !== old}")
             }
             return busy to all
         }

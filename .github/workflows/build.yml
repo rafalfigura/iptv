@@ -30,7 +30,7 @@ jobs:
       - name: Run the unit tests
         shell: bash -o pipefail {0}
         run: |
-          BENCH=1 SHOTS=$RUNNER_TEMP/shots ./gradlew --no-daemon testDebugUnitTest --tests "*HomeBench" -i 2>&1 | grep -E "BENCH|^e: |FAILED|Exception|Error|BUILD|at pl\."
+          BENCH=1 SHOTS=$RUNNER_TEMP/shots ./gradlew --no-daemon testDebugUnitTest --tests "*HomeBench" -i 2>&1 | grep --line-buffered -E "BENCH|^e: |FAILED|Exception|Error|BUILD|at pl\."
 
   release:
     name: Release
