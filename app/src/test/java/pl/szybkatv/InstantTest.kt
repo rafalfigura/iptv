@@ -91,7 +91,7 @@ class InstantTest {
     @Test fun exactResultsDoNotNeedTheDictionary() {
         val f = Finder(app.db); val q = Home.query(app.settings)
         assertFalse(f.ready); assertTrue(f.find("opowiesc 1", q).isNotEmpty()); assertTrue(f.find("opwoiesc", q).isEmpty())
-        f.prepare(); assertTrue(f.ready); assertTrue(f.find("opwoiesc", q).isNotEmpty())
+        f.prepare(); assertTrue(f.ready); assertTrue(f.find("opwoiesc", q, typos = false).isEmpty()); assertTrue(f.find("opwoiesc", q).isNotEmpty())
         app.db.setFavourite("x", true); app.changed(); assertTrue("favourites change no words", f.ready)
         app.db.regrouped(); assertFalse(f.ready)
     }

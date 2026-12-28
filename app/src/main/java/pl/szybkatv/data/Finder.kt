@@ -46,8 +46,8 @@ class Finder(private val db: Db) {
         return db.groups().merged(out.keys.toLongArray(), first = true).map { out.getValue(it) }
     }
 
-    /** Items whose title matches [raw]. */
-    fun find(raw: String, q: Query, limit: Int = 200): List<Hit> {
+    /** Items whose title matches [raw]. Without [typos] only what is spelled right, which takes a fraction of the time. */
+    fun find(raw: String, q: Query, limit: Int = 200, typos: Boolean = true): List<Hit> {
         val text = Search.Text(raw)
         if (text.isEmpty) return emptyList()
         val found = LinkedHashMap<Long, Found>()
@@ -70,7 +70,7 @@ class Finder(private val db: Db) {
         // One letter matches half of the playlist; titles starting with it are enough then.
         if (text.folded.length > 1) {
             for (j in text.joins()) run(match(j), 60)
-            if (found.size < ENOUGH) {
+            if (typos && found.size < ENOUGH) {
                 val wide = text.words.map { w ->
                     val more = w.forms.flatMap { words?.similar(it, w.prefix).orEmpty() }
                     Search.Word((w.forms + more).distinct(), w.prefix)

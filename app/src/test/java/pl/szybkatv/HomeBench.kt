@@ -117,7 +117,8 @@ class HomeBench {
         for ((n, k) in names) for (text in listOf("k", "ka", "kam", "kamora", "eska rock", "kamroa", "ra ti", "zzzzqq")) {
             var hits = emptyList<Hit>()
             val t = List(7) { ms { hits = finder.find(text, q.with(k)) } }.middle()
-            say("szukanie $n %-10s %4d wyników, %.1f ms, kafelki %.1f ms".format(text, hits.size, t, ms { app.db.itemsInOrder(hits.map { it.id }) }))
+            val first = List(7) { ms { finder.find(text, q.with(k), typos = false) } }.middle()
+            say("szukanie $n %-10s %4d wyników, pierwsze %.1f ms, wszystkie %.1f ms, kafelki %.1f ms".format(text, hits.size, first, t, ms { app.db.itemsInOrder(hits.map { it.id }) }))
         }
     }
 }

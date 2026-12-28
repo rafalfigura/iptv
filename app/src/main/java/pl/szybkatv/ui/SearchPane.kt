@@ -172,13 +172,12 @@ class SearchPane(private val activity: Activity, private val setText: (Person) -
             app.search { try {
                 if (n != request) return@search
                 val t = SystemClock.elapsedRealtime()
-                val typos = app.finder.ready
-                val found = if (who == null) app.finder.find(text, q) else qs.flatMap { app.finder.more(text, it, who) }
+                val found = if (who == null) app.finder.find(text, q, typos = false) else qs.flatMap { app.finder.more(text, it, who) }
                 Log.i("SzybkaTV", "Szukanie: ${found.size} wyników w ${SystemClock.elapsedRealtime() - t} ms")
                 publish(n, found, fresh = true) { if (who != null) empty.text = tr(R.string.person_searching); empty.visible(who != null && found.isEmpty()) }
                 if (who != null) return@search
-                // Right after the start or a refresh of a playlist the dictionary of typos may not be there yet; only a query with hardly any results needs it.
-                if (!typos && found.count { !it.fuzzy } < Finder.ENOUGH) {
+                // Comparing with every word of the playlist takes longer, and only a query with hardly any results needs it.
+                if (found.size < Finder.ENOUGH && n == request) {
                     app.finder.prepare()
                     if (n != request) return@search
                     val more = app.finder.find(text, q)
