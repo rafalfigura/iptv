@@ -158,7 +158,7 @@ class SideMenuTest {
     @Test fun menuWithoutRowsStillChangesTheType() {
         app.db.sources().forEach { app.settings.setPaused(it.id, true) }; app.changed()
         a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle(30)
-        openMenu(); assertTrue(names.isEmpty()); assertSame(menu.types.selected, focused())
+        openMenu(); assertTrue(views(menu).any { it.isShown && (it as? TextView)?.text?.toString() == app.getString(R.string.menu_categories) }); assertTrue(names.isEmpty()); assertSame(menu.types.selected, focused())
         a.onBackPressed(); settle(); assertSame(bar.menu, focused())
     }
 }

@@ -25,7 +25,7 @@ class SideMenu(private val activity: Activity, hint: TextView, choose: (Int) -> 
     private var rows = emptyList<Row>()
     private val names = NameList()
     val types: TypeSwitch = TypeSwitch(activity, hint, again = "") { k -> if (k != activity.app.settings.type) choose(k) else toRows() }
-    private val empty = activity.label(tr(R.string.rows_none), 14f, DIM, lines = 0)
+    private val empty = activity.label(tr(R.string.categories_none), 14f, DIM, lines = 0)
     private val list: StableList = StableList(activity).apply {
         adapter = names
         clipToPadding = false
@@ -40,7 +40,7 @@ class SideMenu(private val activity: Activity, hint: TextView, choose: (Int) -> 
         setPadding(activity.dp(16), activity.dp(17), activity.dp(16), 0)
         isClickable = true; isFocusable = false
         addView(types, params(WRAP, activity.dp(40), left = activity.dp(6)))
-        addView(activity.label(tr(R.string.rows), 13f, DIM, bold = true), params(WRAP, WRAP, left = activity.dp(14), top = activity.dp(18), bottom = activity.dp(6)))
+        addView(activity.label(tr(R.string.menu_categories), 13f, DIM, bold = true), params(WRAP, WRAP, left = activity.dp(14), top = activity.dp(18), bottom = activity.dp(6)))
         addView(empty, params(MATCH, WRAP, left = activity.dp(14), top = activity.dp(6)))
         addView(list, params(MATCH, 0, 1f))
     }
